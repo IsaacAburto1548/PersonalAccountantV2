@@ -2,15 +2,37 @@ package com.example.personalaccountant.data.prefs
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.Base64
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.security.KeyStore
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import javax.inject.Singleton
 
+private val Context.secureDataStore by preferencesDataStore(name = "financify_secure_prefs")
+
 @Singleton
 class PreferenceManager @Inject constructor(@ApplicationContext context: Context) {
-    private val prefs: SharedPreferences = context.getSharedPreferences("financify_prefs", Context.MODE_PRIVATE)
+    private val appContext = context.applicationContext
+    private val prefs: SharedPreferences = appContext.getSharedPreferences("financify_prefs", Context.MODE_PRIVATE)
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     
     private val _isDarkMode = MutableStateFlow(prefs.getBoolean("dark_mode", false))
     val isDarkMode = _isDarkMode.asStateFlow()
@@ -25,6 +47,7 @@ class PreferenceManager @Inject constructor(@ApplicationContext context: Context
     }
 
     private val PREF_CUSTOM_CATEGORIES = "custom_categories"
+    private val PREF_ACTIVE_ACCOUNT_ID = "active_account_id"
     
     private val _customCategories = MutableStateFlow(
         prefs.getStringSet(PREF_CUSTOM_CATEGORIES, emptySet())?.toList() ?: emptyList()
@@ -59,4 +82,109 @@ class PreferenceManager @Inject constructor(@ApplicationContext context: Context
 
     fun getSimSalary(): String = prefs.getString("sim_salary", "500000") ?: "500000"
     fun setSimSalary(value: String) = prefs.edit().putString("sim_salary", value).apply()
+
+    // Gemini API Key
+    private val PREF_GEMINI_API_KEY = "gemini_api_key"
+    private val ENCRYPTED_GEMINI_API_KEY = stringPreferencesKey("gemini_api_key_encrypted")
+    private val KEYSTORE_ALIAS = "financify_gemini_api_key"
+
+    private val _geminiApiKey = MutableStateFlow(prefs.getString(PREF_GEMINI_API_KEY, "") ?: "")
+    val geminiApiKey = _geminiApiKey.asStateFlow()
+
+    init {
+        appScope.launch {
+            migrateLegacyGeminiKeyIfNeeded()
+            appContext.secureDataStore.data
+                .catch { emit(emptyPreferences()) }
+                .map { preferences ->
+                    preferences[ENCRYPTED_GEMINI_API_KEY]
+                        ?.let(::decrypt)
+                        .orEmpty()
+                }
+                .collect { key -> _geminiApiKey.value = key }
+        }
+    }
+
+    private val _activeAccountId = MutableStateFlow(
+        prefs.getInt(PREF_ACTIVE_ACCOUNT_ID, -1).takeIf { it != -1 }
+    )
+    val activeAccountId = _activeAccountId.asStateFlow()
+
+    fun setActiveAccountId(accountId: Int) {
+        prefs.edit().putInt(PREF_ACTIVE_ACCOUNT_ID, accountId).apply()
+        _activeAccountId.value = accountId
+    }
+
+    suspend fun setGeminiApiKey(key: String) {
+        val cleanKey = key.trim()
+        appContext.secureDataStore.edit { preferences ->
+            if (cleanKey.isBlank()) {
+                preferences.remove(ENCRYPTED_GEMINI_API_KEY)
+            } else {
+                preferences[ENCRYPTED_GEMINI_API_KEY] = encrypt(cleanKey)
+            }
+        }
+        prefs.edit().remove(PREF_GEMINI_API_KEY).apply()
+        _geminiApiKey.value = cleanKey
+    }
+
+    fun getGeminiApiKey(): String = _geminiApiKey.value
+
+    private suspend fun migrateLegacyGeminiKeyIfNeeded() {
+        val legacyKey = prefs.getString(PREF_GEMINI_API_KEY, "") ?: ""
+        if (legacyKey.isBlank()) return
+
+        val existingEncryptedKey = appContext.secureDataStore.data
+            .catch { emit(emptyPreferences()) }
+            .first()[ENCRYPTED_GEMINI_API_KEY]
+
+        if (existingEncryptedKey.isNullOrBlank()) {
+            setGeminiApiKey(legacyKey)
+        } else {
+            prefs.edit().remove(PREF_GEMINI_API_KEY).apply()
+        }
+    }
+
+    private fun encrypt(value: String): String {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateSecretKey())
+        val encryptedBytes = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        val encodedIv = Base64.encodeToString(cipher.iv, Base64.NO_WRAP)
+        val encodedValue = Base64.encodeToString(encryptedBytes, Base64.NO_WRAP)
+        return "$encodedIv:$encodedValue"
+    }
+
+    private fun decrypt(value: String): String {
+        return runCatching {
+            val parts = value.split(":")
+            require(parts.size == 2)
+            val iv = Base64.decode(parts[0], Base64.NO_WRAP)
+            val encryptedBytes = Base64.decode(parts[1], Base64.NO_WRAP)
+            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+            val spec = javax.crypto.spec.GCMParameterSpec(128, iv)
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), spec)
+            String(cipher.doFinal(encryptedBytes), Charsets.UTF_8)
+        }.getOrDefault("")
+    }
+
+    private fun getOrCreateSecretKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (keyStore.getKey(KEYSTORE_ALIAS, null) as? SecretKey)?.let { return it }
+
+        val keyGenerator = KeyGenerator.getInstance(
+            KeyProperties.KEY_ALGORITHM_AES,
+            "AndroidKeyStore"
+        )
+        val keySpec = KeyGenParameterSpec.Builder(
+            KEYSTORE_ALIAS,
+            KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
+        )
+            .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+            .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+            .setUserAuthenticationRequired(false)
+            .build()
+
+        keyGenerator.init(keySpec)
+        return keyGenerator.generateKey()
+    }
 }

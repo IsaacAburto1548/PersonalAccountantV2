@@ -52,6 +52,7 @@ import androidx.navigation.NavController
 import com.example.personalaccountant.R
 import com.example.personalaccountant.data.Account
 import com.example.personalaccountant.data.Transaction
+import com.example.personalaccountant.ui.components.ConfirmationDialog
 import com.example.personalaccountant.ui.viewmodel.TransactionViewModel
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -63,6 +64,7 @@ import java.util.Locale
 fun AddTransactionScreen(
     navController: NavController,
     transactionId: Int? = null,
+    initialAccountId: Int = -1,
     viewModel: TransactionViewModel = hiltViewModel()
 ) {
     var amount by remember { mutableStateOf("") }
@@ -75,6 +77,8 @@ fun AddTransactionScreen(
     var showDatePicker by remember { mutableStateOf(false) }
     var selectedDate by remember { mutableStateOf(System.currentTimeMillis()) }
     var originalTransaction by remember { mutableStateOf<Transaction?>(null) }
+    var showDeleteTransactionConfirmation by remember { mutableStateOf(false) }
+    var categoryToDelete by remember { mutableStateOf<String?>(null) }
 
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
     val categories by viewModel.categories.collectAsStateWithLifecycle()
@@ -103,6 +107,8 @@ fun AddTransactionScreen(
         if (selectedAccount == null) {
             if (originalTransaction != null) {
                 selectedAccount = accounts.find { it.id == originalTransaction!!.accountId }
+            } else if (initialAccountId != -1) {
+                selectedAccount = accounts.find { it.id == initialAccountId } ?: accounts.firstOrNull()
             } else if (accounts.isNotEmpty()) {
                 selectedAccount = accounts.first()
             }
@@ -142,10 +148,7 @@ fun AddTransactionScreen(
                 },
                 actions = {
                     if (transactionId != null && transactionId != -1 && originalTransaction != null) {
-                        IconButton(onClick = {
-                            viewModel.deleteTransaction(originalTransaction!!)
-                            navController.popBackStack()
-                        }) {
+                        IconButton(onClick = { showDeleteTransactionConfirmation = true }) {
                             Icon(Icons.Default.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
                         }
                     }
@@ -251,8 +254,7 @@ fun AddTransactionScreen(
                             trailingIcon = if (cat in customCategories) ({
                                 IconButton(
                                     onClick = {
-                                        viewModel.removeCustomCategory(cat)
-                                        if (category == cat) category = categories.firstOrNull { it != cat } ?: ""
+                                        categoryToDelete = cat
                                     },
                                     modifier = androidx.compose.ui.Modifier.size(20.dp)
                                 ) {
@@ -394,6 +396,36 @@ fun AddTransactionScreen(
                     Text("Cancelar")
                 }
             }
+        )
+    }
+
+    if (showDeleteTransactionConfirmation && originalTransaction != null) {
+        ConfirmationDialog(
+            title = "Eliminar transacción",
+            message = "¿Seguro que deseas eliminar esta transacción?",
+            confirmButtonText = "Eliminar",
+            onConfirm = {
+                viewModel.deleteTransaction(originalTransaction!!)
+                showDeleteTransactionConfirmation = false
+                navController.popBackStack()
+            },
+            onDismiss = { showDeleteTransactionConfirmation = false },
+            isDestructive = true
+        )
+    }
+
+    categoryToDelete?.let { cat ->
+        ConfirmationDialog(
+            title = "Eliminar categoría",
+            message = "¿Seguro que deseas eliminar la categoría $cat?",
+            confirmButtonText = "Eliminar",
+            onConfirm = {
+                viewModel.removeCustomCategory(cat)
+                if (category == cat) category = categories.firstOrNull { it != cat } ?: ""
+                categoryToDelete = null
+            },
+            onDismiss = { categoryToDelete = null },
+            isDestructive = true
         )
     }
 }

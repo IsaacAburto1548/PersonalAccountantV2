@@ -2,13 +2,18 @@ package com.example.personalaccountant.ui.viewmodel
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import android.content.Context
+import android.net.Uri
 import com.example.personalaccountant.data.Account
+import com.example.personalaccountant.data.CapturedTransaction
 import com.example.personalaccountant.data.Transaction
 import com.example.personalaccountant.data.repository.FinanceRepository
+import com.example.personalaccountant.utils.ReceiptScanner
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -19,7 +24,9 @@ import com.example.personalaccountant.utils.CsvExporter
 import com.example.personalaccountant.utils.PdfExporter
 import com.example.personalaccountant.data.prefs.PreferenceManager
 import java.io.File
+import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Locale
 import javax.inject.Inject
 
 sealed class DashboardUiEvent {
@@ -62,6 +69,30 @@ class DashboardViewModel @Inject constructor(
     val accounts: StateFlow<List<Account>> = repository.allAccounts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val activeAccountId = preferenceManager.activeAccountId
+
+    val activeAccount: StateFlow<Account?> = combine(accounts, activeAccountId) { accountList, activeId ->
+        accountList.firstOrNull { it.id == activeId } ?: accountList.firstOrNull()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val activeAccountBalance: StateFlow<Double> = activeAccount
+        .map { it?.currentBalance ?: 0.0 }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+
+    val pendingCapturedTransactions: StateFlow<List<com.example.personalaccountant.data.CapturedTransaction>> = repository.pendingCapturedTransactions
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    init {
+        viewModelScope.launch {
+            accounts.collect { accountList ->
+                val activeId = activeAccountId.value
+                if (accountList.isNotEmpty() && accountList.none { it.id == activeId }) {
+                    preferenceManager.setActiveAccountId(accountList.first().id)
+                }
+            }
+        }
+    }
+
     private val _selectedAccountIds = kotlinx.coroutines.flow.MutableStateFlow<Set<Int>>(emptySet())
     val selectedAccountIds = _selectedAccountIds.asStateFlow()
 
@@ -99,9 +130,14 @@ class DashboardViewModel @Inject constructor(
     }
 
     val recentTransactions: StateFlow<List<Transaction>> = repository.allTransactions
+        .combine(activeAccount) { transactions, account ->
+            account?.let { selectedAccount ->
+                transactions.filter { it.accountId == selectedAccount.id }
+            } ?: emptyList()
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val spendingByCategory: StateFlow<List<SpendingCategory>> = repository.allTransactions
+    val spendingByCategory: StateFlow<List<SpendingCategory>> = recentTransactions
         .map { transactions ->
             val expenses = transactions.filter { it.type == "EXPENSE" }
             val total = expenses.sumOf { it.amount }
@@ -117,7 +153,7 @@ class DashboardViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val incomeExpenseStat: StateFlow<IncomeExpenseStat> = repository.allTransactions
+    val incomeExpenseStat: StateFlow<IncomeExpenseStat> = recentTransactions
         .map { transactions ->
             val income = transactions.filter { it.type == "INCOME" }.sumOf { it.amount }
             val expense = transactions.filter { it.type == "EXPENSE" }.sumOf { it.amount }
@@ -137,6 +173,10 @@ class DashboardViewModel @Inject constructor(
             .mapValues { entry -> entry.value.sumOf { tx -> tx.amount } }
         categoryTotals
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
+    fun setActiveAccount(accountId: Int) {
+        preferenceManager.setActiveAccountId(accountId)
+    }
 
     fun exportMonthlyReport() {
         viewModelScope.launch {
@@ -184,7 +224,6 @@ class DashboardViewModel @Inject constructor(
                 repository.addAccount(Account(name = "Cuenta Principal", currentBalance = 0.0, type = "BANK"))
                 _uiEvent.send(DashboardUiEvent.ShowSnackbar("Cuentas iniciales creadas"))
             }
-            repository.generateFixedCreditCardCharges()
             onDone?.invoke()
         }
     }
@@ -213,4 +252,127 @@ class DashboardViewModel @Inject constructor(
             _uiEvent.send(DashboardUiEvent.ShowSnackbar("Cuenta actualizada"))
         }
     }
+
+    fun renameAccount(account: Account, newName: String) {
+        val cleanName = newName.trim()
+        if (cleanName.isBlank()) return
+
+        viewModelScope.launch {
+            repository.updateAccount(account.copy(name = cleanName))
+            _uiEvent.send(DashboardUiEvent.ShowSnackbar("Cuenta renombrada"))
+        }
+    }
+
+    // ---------------------------------------------------------------------------
+    // Receipt Scanner
+    // ---------------------------------------------------------------------------
+    private val _scanState = kotlinx.coroutines.flow.MutableStateFlow(ScanState.Idle)
+    val scanState: kotlinx.coroutines.flow.StateFlow<ScanState> = _scanState.asStateFlow()
+
+    private val _scanMessage = kotlinx.coroutines.flow.MutableStateFlow("Analizando imagen...")
+    val scanMessage: kotlinx.coroutines.flow.StateFlow<String> = _scanMessage.asStateFlow()
+
+    private val _lastScannedTransaction = kotlinx.coroutines.flow.MutableStateFlow<CapturedTransaction?>(null)
+    val lastScannedTransaction: kotlinx.coroutines.flow.StateFlow<CapturedTransaction?> = _lastScannedTransaction.asStateFlow()
+
+    fun clearLastScannedTransaction() {
+        _lastScannedTransaction.value = null
+    }
+
+    fun processReceiptImage(context: Context, uri: Uri) {
+        viewModelScope.launch {
+            _scanState.value = ScanState.Scanning
+            _scanMessage.value = "Analizando factura..."
+            try {
+                val apiKey = preferenceManager.getGeminiApiKey()
+                val result = ReceiptScanner.scan(context, uri, apiKey.ifBlank { null })
+
+                val transaction = CapturedTransaction(
+                    originalText = result.rawText.take(500),
+                    extractedAmount = result.amount,
+                    extractedMerchant = result.merchant,
+                    extractedCategory = result.category,
+                    extractedType = result.type,
+                    date = System.currentTimeMillis(),
+                    sourcePackage = "SCANNER",
+                    status = "PENDING"
+                )
+                val id = repository.addCapturedTransaction(transaction)
+                _lastScannedTransaction.value = transaction.copy(id = id.toInt())
+                _scanState.value = ScanState.Done
+                _uiEvent.send(DashboardUiEvent.ShowSnackbar("✅ Factura analizada. Revisa tus pendientes."))
+            } catch (e: Exception) {
+                _scanState.value = ScanState.Error
+                _uiEvent.send(DashboardUiEvent.ShowSnackbar("Error al analizar la imagen: ${e.message}"))
+            } finally {
+                kotlinx.coroutines.delay(1500)
+                _scanState.value = ScanState.Idle
+            }
+        }
+    }
+
+    fun processBankStatementImage(context: Context, uri: Uri, accountId: Int) {
+        viewModelScope.launch {
+            _scanState.value = ScanState.Scanning
+            _scanMessage.value = "Importando movimientos..."
+            try {
+                val account = repository.allAccounts.first().firstOrNull { it.id == accountId }
+                    ?: throw IllegalStateException("Selecciona una cuenta valida")
+                val apiKey = preferenceManager.getGeminiApiKey()
+                val movements = ReceiptScanner.scanBankStatement(context, uri, apiKey.ifBlank { null })
+
+                if (movements.isEmpty()) {
+                    _uiEvent.send(DashboardUiEvent.ShowSnackbar("No se encontraron movimientos en la imagen"))
+                    return@launch
+                }
+
+                movements.forEach { movement ->
+                    repository.addTransaction(
+                        Transaction(
+                            type = movement.type,
+                            amount = movement.amount,
+                            date = movement.date.toTimestampOrNow(),
+                            description = movement.description.ifBlank { "Movimiento bancario" },
+                            category = movement.category.ifBlank { "General" },
+                            accountId = account.id
+                        )
+                    )
+                }
+
+                preferenceManager.setActiveAccountId(account.id)
+                _scanState.value = ScanState.Done
+                _uiEvent.send(
+                    DashboardUiEvent.ShowSnackbar(
+                        "${movements.size} movimientos importados en ${account.name}"
+                    )
+                )
+            } catch (e: Exception) {
+                _scanState.value = ScanState.Error
+                _uiEvent.send(DashboardUiEvent.ShowSnackbar("Error al importar movimientos: ${e.message}"))
+            } finally {
+                kotlinx.coroutines.delay(1500)
+                _scanState.value = ScanState.Idle
+                _scanMessage.value = "Analizando imagen..."
+            }
+        }
+    }
+
+    private fun String.toTimestampOrNow(): Long {
+        val normalized = trim()
+        val formats = listOf(
+            SimpleDateFormat("yyyy-MM-dd", Locale.US),
+            SimpleDateFormat("dd/MM/yyyy", Locale.US),
+            SimpleDateFormat("dd-MM-yyyy", Locale.US)
+        )
+
+        for (format in formats) {
+            runCatching {
+                format.isLenient = false
+                return format.parse(normalized)?.time ?: System.currentTimeMillis()
+            }
+        }
+        return System.currentTimeMillis()
+    }
 }
+
+enum class ScanState { Idle, Scanning, Done, Error }

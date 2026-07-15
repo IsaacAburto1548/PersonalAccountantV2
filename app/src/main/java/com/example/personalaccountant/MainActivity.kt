@@ -23,6 +23,7 @@ import com.example.personalaccountant.ui.screens.AddTransactionScreen
 import com.example.personalaccountant.ui.screens.SplashScreen
 import com.example.personalaccountant.ui.screens.MainPagerScreen
 import com.example.personalaccountant.ui.screens.AddAccountScreen
+import com.example.personalaccountant.ui.screens.SettingsScreen
 import com.example.personalaccountant.ui.theme.PersonalAccountantTheme
 import dagger.hilt.android.AndroidEntryPoint
 import com.example.personalaccountant.data.repository.FinanceRepository
@@ -83,17 +84,27 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                         composable(
-                            route = "add_transaction?transactionId={transactionId}",
-                            arguments = listOf(navArgument("transactionId") {
-                                type = NavType.IntType
-                                defaultValue = -1
-                            })
+                            route = "add_transaction?transactionId={transactionId}&accountId={accountId}",
+                            arguments = listOf(
+                                navArgument("transactionId") {
+                                    type = NavType.IntType
+                                    defaultValue = -1
+                                },
+                                navArgument("accountId") {
+                                    type = NavType.IntType
+                                    defaultValue = -1
+                                }
+                            )
                         ) { backStackEntry ->
                             val transactionId = backStackEntry.arguments?.getInt("transactionId") ?: -1
-                            AddTransactionScreen(navController, transactionId)
+                            val accountId = backStackEntry.arguments?.getInt("accountId") ?: -1
+                            AddTransactionScreen(navController, transactionId, accountId)
                         }
                         composable("add_account") {
                             AddAccountScreen(navController)
+                        }
+                        composable("settings") {
+                            SettingsScreen()
                         }
                         composable("amortization_simulator") {
                             com.example.personalaccountant.ui.screens.AmortizationSimulatorScreen(navController)

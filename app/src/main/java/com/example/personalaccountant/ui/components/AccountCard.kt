@@ -17,11 +17,13 @@ import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Savings
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +47,8 @@ fun AccountCard(
     account: Account,
     onDelete: () -> Unit = {},
     onEdit: () -> Unit = {},
+    onClick: () -> Unit = {},
+    isActive: Boolean = false,
     isSelected: Boolean = false,
     isSelectionMode: Boolean = false,
     onHighlight: () -> Unit = {}
@@ -63,15 +67,23 @@ fun AccountCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .combinedClickable(
-                    onClick = { if (isSelectionMode) onHighlight() else { /* Could navigate to details */ } },
+                    onClick = { if (isSelectionMode) onHighlight() else onClick() },
                     onLongClick = { onHighlight() }
                 ),
             colors = CardDefaults.cardColors(
-                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface
+                containerColor = when {
+                    isSelected -> MaterialTheme.colorScheme.primaryContainer
+                    isActive -> MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                    else -> MaterialTheme.colorScheme.surface
+                }
             ),
             border = BorderStroke(
-                width = if (isSelected) 2.dp else 1.dp,
-                color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha = 0.1f)
+                width = if (isSelected || isActive) 2.dp else 1.dp,
+                color = when {
+                    isSelected -> MaterialTheme.colorScheme.primary
+                    isActive -> MaterialTheme.colorScheme.secondary
+                    else -> MaterialTheme.colorScheme.outline.copy(alpha = 0.1f)
+                }
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = if (isSelected) 4.dp else 2.dp)
         ) {
@@ -125,13 +137,34 @@ fun AccountCard(
                         )
                     }
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    Text(
-                        text = formatCurrencyWithSymbol(account.currentBalance),
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = if (account.currentBalance >= 0) IncomeGreen else ExpenseRed
-                    )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Column(horizontalAlignment = Alignment.End) {
+                        if (isActive && !isSelectionMode) {
+                            Text(
+                                text = "Activa",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                        Text(
+                            text = formatCurrencyWithSymbol(account.currentBalance),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (account.currentBalance >= 0) IncomeGreen else ExpenseRed
+                        )
+                    }
+                    if (!isSelectionMode) {
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Opciones de cuenta"
+                            )
+                        }
+                    }
                 }
             }
         }

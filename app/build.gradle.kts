@@ -83,6 +83,15 @@ dependencies {
     implementation(libs.hilt.work)
     ksp(libs.hilt.work.compiler)
 
+    // Google ML Kit - OCR (local, no internet needed)
+    implementation(libs.mlkit.text.recognition)
+
+    // Google Generative AI (Gemini)
+    implementation(libs.generativeai)
+
+    // DataStore (for API key storage)
+    implementation(libs.datastore.preferences)
+
     testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.ext.junit)
     androidTestImplementation(libs.espresso.core)

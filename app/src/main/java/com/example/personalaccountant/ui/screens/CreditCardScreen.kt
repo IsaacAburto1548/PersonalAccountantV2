@@ -81,7 +81,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.example.personalaccountant.R
 import com.example.personalaccountant.data.CreditCardCharge
-import com.example.personalaccountant.ui.components.BottomNavigationBar
 import com.example.personalaccountant.ui.components.ConfirmationDialog
 import com.example.personalaccountant.ui.components.EmptyStateView
 import com.example.personalaccountant.ui.theme.BorderGray
@@ -154,9 +153,6 @@ fun CreditCardScreen(
                     titleContentColor = MaterialTheme.colorScheme.onPrimary
                 )
             )
-        },
-        bottomBar = {
-            BottomNavigationBar(navController, "credit_card")
         },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { paddingValues ->
@@ -270,9 +266,9 @@ fun CreditCardScreen(
                     val dismissState = rememberSwipeToDismissBoxState(
                         confirmValueChange = {
                             if (it == SwipeToDismissBoxValue.EndToStart) {
-                                viewModel.deleteCharge(charge)
-                                true
+                                chargeToDelete = charge
                             } else false
+                            false
                         }
                     )
 
