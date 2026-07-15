@@ -43,7 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.example.personalaccountant.R
 import com.example.personalaccountant.data.Transaction
-import com.example.personalaccountant.ui.components.BottomNavigationBar
+import com.example.personalaccountant.ui.components.ConfirmationDialog
 import com.example.personalaccountant.ui.components.EmptyStateView
 import com.example.personalaccountant.ui.theme.ExpenseRed
 import com.example.personalaccountant.ui.theme.IncomeGreen
@@ -69,6 +69,7 @@ fun TransactionHistoryScreen(
     viewModel: TransactionViewModel
 ) {
     val allTransactions by viewModel.transactions.collectAsStateWithLifecycle()
+    val activeAccount by viewModel.activeAccount.collectAsStateWithLifecycle()
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedMonth by viewModel.selectedMonth.collectAsStateWithLifecycle()
 
@@ -119,7 +120,14 @@ fun TransactionHistoryScreen(
                                 contentDescription = "Logo",
                                 modifier = Modifier.size(50.dp)
                             )
-                            Text("Historial", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
+                            Column {
+                                Text("Historial", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = activeAccount?.let { "Cuenta: ${it.name}" } ?: "Selecciona una cuenta",
+                                    color = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.75f),
+                                    style = MaterialTheme.typography.labelMedium
+                                )
+                            }
                         }
                     },
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -209,9 +217,6 @@ fun TransactionHistoryScreen(
                 }
             }
         },
-        bottomBar = {
-            BottomNavigationBar(navController, "transaction_history")
-        },
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { paddingValues ->
         LazyColumn(
@@ -239,18 +244,12 @@ fun TransactionHistoryScreen(
                         confirmValueChange = {
                             if (it == SwipeToDismissBoxValue.EndToStart) {
                                 transactionToDelete = transaction
-                                true
+                                false
                             } else {
                                 false
                             }
                         }
                     )
-
-                    LaunchedEffect(dismissState.currentValue) {
-                        if (dismissState.currentValue == SwipeToDismissBoxValue.EndToStart) {
-                            viewModel.deleteTransaction(transaction)
-                        }
-                    }
 
                     Box(modifier = Modifier.animateItem()) {
                         SwipeToDismissBox(
@@ -286,7 +285,7 @@ fun TransactionHistoryScreen(
                                 TransactionCard(
                                     transaction = transaction,
                                     onClick = {
-                                        navController.navigate("add_transaction?transactionId=${transaction.id}")
+                                        navController.navigate("add_transaction?transactionId=${transaction.id}&accountId=-1")
                                     }
                                 )
                             }
@@ -308,6 +307,20 @@ fun TransactionHistoryScreen(
             }
             item { Spacer(modifier = Modifier.height(32.dp)) }
         }
+    }
+
+    transactionToDelete?.let { transaction ->
+        ConfirmationDialog(
+            title = "Eliminar transacción",
+            message = "¿Seguro que deseas eliminar esta transacción?",
+            confirmButtonText = "Eliminar",
+            onConfirm = {
+                viewModel.deleteTransaction(transaction)
+                transactionToDelete = null
+            },
+            onDismiss = { transactionToDelete = null },
+            isDestructive = true
+        )
     }
 }
 

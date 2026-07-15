@@ -75,7 +75,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.example.personalaccountant.R
 import com.example.personalaccountant.data.FixedTransactionRule
-import com.example.personalaccountant.ui.components.BottomNavigationBar
+import com.example.personalaccountant.ui.components.ConfirmationDialog
 import com.example.personalaccountant.ui.components.EmptyStateView
 import com.example.personalaccountant.ui.theme.BorderGray
 import com.example.personalaccountant.ui.theme.ExpenseRed
@@ -100,6 +100,7 @@ fun FixedPaymentsScreen(
     
     var showAddDialog by remember { mutableStateOf(false) }
     var editingRule by remember { mutableStateOf<FixedTransactionRule?>(null) }
+    var ruleToDelete by remember { mutableStateOf<FixedTransactionRule?>(null) }
 
     // Handle UI Events
     LaunchedEffect(Unit) {
@@ -133,9 +134,6 @@ fun FixedPaymentsScreen(
                     titleContentColor = Color.White
                 )
             )
-        },
-        bottomBar = {
-            BottomNavigationBar(navController, "fixed_payments")
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         floatingActionButton = {
@@ -258,10 +256,24 @@ fun FixedPaymentsScreen(
                 FixedPaymentCard(
                     rule = rule,
                     onEdit = { editingRule = rule },
-                    onDelete = { viewModel.deleteRule(rule.id) }
+                    onDelete = { ruleToDelete = rule }
                 )
             }
         }
+    }
+
+    ruleToDelete?.let { rule ->
+        ConfirmationDialog(
+            title = "Eliminar pago fijo",
+            message = "¿Seguro que deseas eliminar ${rule.description}?",
+            confirmButtonText = "Eliminar",
+            onConfirm = {
+                viewModel.deleteRule(rule.id)
+                ruleToDelete = null
+            },
+            onDismiss = { ruleToDelete = null },
+            isDestructive = true
+        )
     }
 
     if (showAddDialog) {
@@ -403,6 +415,7 @@ fun FixedPaymentDialog(
 
     var showAddCategoryDialog by remember { mutableStateOf(false) }
     var newCategoryText by remember { mutableStateOf("") }
+    var categoryToDelete by remember { mutableStateOf<String?>(null) }
 
     Dialog(onDismissRequest = onDismiss) {
         Card(
@@ -530,8 +543,7 @@ fun FixedPaymentDialog(
                                 trailingIcon = if (cat in customCategories) ({
                                     IconButton(
                                         onClick = {
-                                            onRemoveCategory(cat)
-                                            if (category == cat) category = categories.firstOrNull { it != cat } ?: ""
+                                            categoryToDelete = cat
                                         },
                                         modifier = androidx.compose.ui.Modifier.size(20.dp)
                                     ) {
@@ -726,6 +738,21 @@ fun FixedPaymentDialog(
                     Text("Cancelar")
                 }
             }
+        )
+    }
+
+    categoryToDelete?.let { cat ->
+        ConfirmationDialog(
+            title = "Eliminar categoría",
+            message = "¿Seguro que deseas eliminar la categoría $cat?",
+            confirmButtonText = "Eliminar",
+            onConfirm = {
+                onRemoveCategory(cat)
+                if (category == cat) category = categories.firstOrNull { it != cat } ?: ""
+                categoryToDelete = null
+            },
+            onDismiss = { categoryToDelete = null },
+            isDestructive = true
         )
     }
 }

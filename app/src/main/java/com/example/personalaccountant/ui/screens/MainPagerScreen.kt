@@ -11,10 +11,10 @@ import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.personalaccountant.ui.components.BottomNavigationBar
-import com.example.personalaccountant.ui.viewmodel.CreditCardViewModel
 import com.example.personalaccountant.ui.viewmodel.DashboardViewModel
 import com.example.personalaccountant.ui.viewmodel.FixedTransactionViewModel
 import com.example.personalaccountant.ui.viewmodel.TransactionViewModel
+import com.example.personalaccountant.ui.viewmodel.DebtsViewModel
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -33,9 +33,9 @@ fun MainPagerScreen(
         bottomBar = {
             val currentRoute = when (pagerState.currentPage) {
                 0 -> "dashboard"
-                1 -> "credit_card"
-                2 -> "fixed_payments"
-                3 -> "transaction_history"
+                1 -> "fixed_payments"
+                2 -> "transaction_history"
+                3 -> "debts"
                 else -> "dashboard"
             }
             BottomNavigationBar(
@@ -44,9 +44,9 @@ fun MainPagerScreen(
                 onNavigate = { route ->
                     val targetPage = when (route) {
                         "dashboard" -> 0
-                        "credit_card" -> 1
-                        "fixed_payments" -> 2
-                        "transaction_history" -> 3
+                        "fixed_payments" -> 1
+                        "transaction_history" -> 2
+                        "debts" -> 3
                         else -> 0
                     }
                     coroutineScope.launch {
@@ -63,19 +63,20 @@ fun MainPagerScreen(
             when (page) {
                 0 -> {
                     val viewModel: DashboardViewModel = hiltViewModel()
-                    DashboardScreen(navController, viewModel)
+                    val debtsViewModel: DebtsViewModel = hiltViewModel()
+                    DashboardScreen(navController, viewModel, debtsViewModel)
                 }
                 1 -> {
-                    val viewModel: CreditCardViewModel = hiltViewModel()
-                    CreditCardScreen(navController, viewModel)
-                }
-                2 -> {
                     val viewModel: FixedTransactionViewModel = hiltViewModel()
                     FixedPaymentsScreen(navController, viewModel)
                 }
-                3 -> {
+                2 -> {
                     val viewModel: TransactionViewModel = hiltViewModel()
                     TransactionHistoryScreen(navController, viewModel)
+                }
+                3 -> {
+                    val viewModel: DebtsViewModel = hiltViewModel()
+                    DebtsScreen(viewModel)
                 }
             }
         }

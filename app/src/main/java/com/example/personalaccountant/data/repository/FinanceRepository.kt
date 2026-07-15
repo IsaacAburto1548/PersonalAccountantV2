@@ -17,6 +17,10 @@ class FinanceRepository(private val database: AppDatabase) {
     private val transactionDao = database.transactionDao()
     private val fixedTransactionDao = database.fixedTransactionDao()
     private val creditCardChargeDao = database.creditCardChargeDao()
+    private val capturedTransactionDao = database.capturedTransactionDao()
+    private val personDao = database.personDao()
+    private val debtTransactionDao = database.debtTransactionDao()
+    private val classificationRuleDao = database.classificationRuleDao()
 
     val allAccounts: Flow<List<Account>> = accountDao.getAllAccounts()
     
@@ -484,5 +488,71 @@ class FinanceRepository(private val database: AppDatabase) {
                 fixedTransactionDao.updateLastGeneratedDate(rule.id, chargeDate)
             }
         }
+    }
+    
+    // ==================== CAPTURED TRANSACTIONS ====================
+    val pendingCapturedTransactions = capturedTransactionDao.getPendingTransactions()
+    
+    suspend fun addCapturedTransaction(transaction: com.example.personalaccountant.data.CapturedTransaction): Long {
+        return capturedTransactionDao.insert(transaction)
+    }
+    
+    suspend fun updateCapturedTransactionStatus(id: Int, status: String) {
+        capturedTransactionDao.updateStatus(id, status)
+    }
+    
+    suspend fun deleteCapturedTransaction(transaction: com.example.personalaccountant.data.CapturedTransaction) {
+        capturedTransactionDao.delete(transaction)
+    }
+    
+    // ==================== PERSONS & DEBTS ====================
+    val allPersons = personDao.getAllPersons()
+    
+    suspend fun getPersonById(id: Int): com.example.personalaccountant.data.Person? {
+        return personDao.getPersonById(id)
+    }
+    
+    suspend fun addPerson(person: com.example.personalaccountant.data.Person): Long {
+        return personDao.insert(person)
+    }
+    
+    suspend fun updatePerson(person: com.example.personalaccountant.data.Person) {
+        personDao.update(person)
+    }
+    
+    suspend fun deletePerson(person: com.example.personalaccountant.data.Person) {
+        personDao.delete(person)
+    }
+    
+    fun getTransactionsForPerson(personId: Int) = debtTransactionDao.getTransactionsForPerson(personId)
+    
+    suspend fun addDebtTransaction(transaction: com.example.personalaccountant.data.DebtTransaction) {
+        database.withTransaction {
+            debtTransactionDao.insert(transaction)
+            
+            // Update person balance
+            val person = personDao.getPersonById(transaction.personId)
+            if (person != null) {
+                val balanceChange = when (transaction.type) {
+                    "LENT" -> transaction.amount // I gave them money, they owe me more (+)
+                    "BORROWED" -> -transaction.amount // They gave me money, I owe them more (-)
+                    "REPAYMENT_FROM" -> -transaction.amount // They paid me back, they owe me less (-)
+                    "REPAYMENT_TO" -> transaction.amount // I paid them back, I owe them less (+)
+                    else -> 0.0
+                }
+                personDao.updateBalance(person.id, person.balance + balanceChange)
+            }
+        }
+    }
+    
+    // ==================== CLASSIFICATION RULES ====================
+    val allClassificationRules = classificationRuleDao.getAllRules()
+    
+    suspend fun addClassificationRule(rule: com.example.personalaccountant.data.ClassificationRule) {
+        classificationRuleDao.insert(rule)
+    }
+    
+    suspend fun deleteClassificationRule(rule: com.example.personalaccountant.data.ClassificationRule) {
+        classificationRuleDao.delete(rule)
     }
 }

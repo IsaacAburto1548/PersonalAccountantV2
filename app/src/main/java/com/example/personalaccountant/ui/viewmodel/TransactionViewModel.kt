@@ -35,6 +35,10 @@ class TransactionViewModel @Inject constructor(
     val accounts: StateFlow<List<Account>> = repository.allAccounts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val activeAccount: StateFlow<Account?> = combine(accounts, preferenceManager.activeAccountId) { accountList, activeId ->
+        accountList.firstOrNull { it.id == activeId } ?: accountList.firstOrNull()
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
     // Search query
     val searchQuery = MutableStateFlow("")
 
@@ -58,12 +62,16 @@ class TransactionViewModel @Inject constructor(
     private val _selectedMonth = MutableStateFlow<Pair<Int, Int>?>(null) // (month, year)
     val selectedMonth: StateFlow<Pair<Int, Int>?> = _selectedMonth
 
-    val transactions: StateFlow<List<Transaction>> = combine<List<Transaction>, String, Pair<Int, Int>?, List<Transaction>>(
+    val transactions: StateFlow<List<Transaction>> = combine(
         repository.allTransactions,
         searchQuery,
-        _selectedMonth
-    ) { txs, query, month ->
+        _selectedMonth,
+        activeAccount
+    ) { txs, query, month, account ->
         var filtered = txs
+        if (account != null) {
+            filtered = filtered.filter { tx: Transaction -> tx.accountId == account.id }
+        }
         if (query.isNotBlank()) {
             filtered = filtered.filter { tx: Transaction ->
                 tx.description.contains(query, ignoreCase = true) ||
