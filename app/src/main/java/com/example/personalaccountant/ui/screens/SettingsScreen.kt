@@ -1,9 +1,16 @@
 package com.example.personalaccountant.ui.screens
 
-import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -27,6 +34,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -67,7 +77,7 @@ fun SettingsScreen(
     var pendingExportJson by remember { mutableStateOf<String?>(null) }
     var backupPassword by remember { mutableStateOf("") }
     var unlockBackupPassword by remember { mutableStateOf("") }
-    val installedApps = remember(context) { context.loadLaunchableApps() }
+    val installedApps = remember(context) { context.loadInstalledApps() }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val json = pendingExportJson ?: return@rememberLauncherForActivityResult
@@ -379,7 +389,7 @@ fun SettingsScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        "La app solo procesara notificaciones de estos paquetes exactos. Agrega aqui el paquete de tu banco si no aparece.",
+                        "La app solo procesara notificaciones de las aplicaciones marcadas. Puedes elegir cualquier app instalada del sistema o de usuario.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -568,7 +578,8 @@ fun SettingsScreen(
                         val selected = selectedPackages.contains(app.packageName)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Checkbox(
                                 checked = selected,
@@ -577,7 +588,14 @@ fun SettingsScreen(
                                     localMonitoredPackages = selectedPackages.sorted().joinToString("\n")
                                 }
                             )
-                            Column {
+                            Image(
+                                painter = BitmapPainter(app.icon),
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(app.label, style = MaterialTheme.typography.bodyMedium)
                                 Text(
                                     app.packageName,
@@ -591,7 +609,7 @@ fun SettingsScreen(
             },
             confirmButton = {
                 Button(onClick = { showAppPicker = false }) {
-                    Text("Listo")
+                    Text("Guardar")
                 }
             },
             dismissButton = {
@@ -604,20 +622,49 @@ fun SettingsScreen(
 
 }
 
-private data class LaunchableApp(
+private data class InstalledApp(
     val label: String,
-    val packageName: String
+    val packageName: String,
+    val icon: ImageBitmap,
+    val isSystem: Boolean
 )
 
-private fun android.content.Context.loadLaunchableApps(): List<LaunchableApp> {
-    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-    return packageManager.queryIntentActivities(intent, 0)
-        .map { resolveInfo ->
-            LaunchableApp(
-                label = resolveInfo.loadLabel(packageManager).toString(),
-                packageName = resolveInfo.activityInfo.packageName
-            )
+private fun android.content.Context.loadInstalledApps(): List<InstalledApp> {
+    val applications = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+        packageManager.getInstalledApplications(PackageManager.ApplicationInfoFlags.of(0))
+    } else {
+        @Suppress("DEPRECATION")
+        packageManager.getInstalledApplications(0)
+    }
+
+    return applications
+        .mapNotNull { appInfo ->
+            runCatching {
+                InstalledApp(
+                    label = appInfo.loadLabel(packageManager).toString(),
+                    packageName = appInfo.packageName,
+                    icon = appInfo.loadIcon(packageManager).toImageBitmap(),
+                    isSystem = appInfo.flags and ApplicationInfo.FLAG_SYSTEM != 0
+                )
+            }.getOrNull()
         }
         .distinctBy { it.packageName }
-        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+        .sortedWith(
+            compareBy<InstalledApp> { it.label.lowercase() }
+                .thenBy { it.packageName }
+        )
+}
+
+private fun Drawable.toImageBitmap(): ImageBitmap {
+    if (this is BitmapDrawable && bitmap != null) {
+        return bitmap.asImageBitmap()
+    }
+
+    val width = intrinsicWidth.takeIf { it > 0 } ?: 48
+    val height = intrinsicHeight.takeIf { it > 0 } ?: 48
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    setBounds(0, 0, canvas.width, canvas.height)
+    draw(canvas)
+    return bitmap.asImageBitmap()
 }

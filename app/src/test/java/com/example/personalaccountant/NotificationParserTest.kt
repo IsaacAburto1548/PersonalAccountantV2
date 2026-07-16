@@ -75,4 +75,23 @@ class NotificationParserTest {
         assertEquals(TransactionType.EXPENSE, parsed?.transactionType)
         assertEquals(NotificationSource.GOOGLE_WALLET, parsed?.source)
     }
+
+    @Test
+    fun parsesGoogleWalletCostaRicaPurchase() {
+        val parsed = registry.parse(
+            RawNotification(
+                packageName = "com.google.android.apps.walletnfcrel",
+                title = "MINISUPER Y LICORERA J J M",
+                text = "CRC3,525.00 con BN DÉBITO AGUA ••6747",
+                postedAt = 1L,
+                notificationKey = null
+            )
+        )
+
+        assertNotNull(parsed)
+        assertEquals(3525L, parsed?.amount)
+        assertEquals("MINISUPER Y LICORERA J J M", parsed?.merchant)
+        assertEquals(TransactionType.EXPENSE, parsed?.transactionType)
+        assertEquals(NotificationSource.GOOGLE_WALLET, parsed?.source)
+    }
 }
