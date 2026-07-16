@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.personalaccountant.data.DebtTransactionType
 import com.example.personalaccountant.data.Person
 import com.example.personalaccountant.ui.components.ConfirmationDialog
 import com.example.personalaccountant.ui.theme.ExpenseRed
@@ -316,10 +317,10 @@ fun PersonDetailDialog(person: Person, debtsViewModel: DebtsViewModel, onDismiss
                     }
                     items(transactions) { tx ->
                         val (typeDisplay, color) = when(tx.type) {
-                            "LENT" -> "Préstamo otorgado" to Color(0xFF388E3C)
-                            "BORROWED" -> "Préstamo recibido" to MaterialTheme.colorScheme.error
-                            "REPAYMENT_FROM" -> "Abono recibido" to Color.Blue
-                            "REPAYMENT_TO" -> "Abono realizado" to Color.Blue
+                            DebtTransactionType.LENT -> "Préstamo otorgado" to Color(0xFF388E3C)
+                            DebtTransactionType.BORROWED -> "Préstamo recibido" to MaterialTheme.colorScheme.error
+                            DebtTransactionType.REPAYMENT_FROM -> "Abono recibido" to Color.Blue
+                            DebtTransactionType.REPAYMENT_TO -> "Abono realizado" to Color.Blue
                             else -> "Desconocido" to Color.Gray
                         }
                         
@@ -339,3 +340,4 @@ fun PersonDetailDialog(person: Person, debtsViewModel: DebtsViewModel, onDismiss
         }
     )
 }
+

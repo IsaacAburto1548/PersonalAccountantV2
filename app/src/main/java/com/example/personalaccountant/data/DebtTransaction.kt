@@ -20,8 +20,8 @@ import androidx.room.PrimaryKey
 data class DebtTransaction(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val personId: Int,
-    val amount: Double,
-    val type: String, // "LENT", "BORROWED", "REPAYMENT_FROM", "REPAYMENT_TO"
+    val amount: Long,
+    val type: DebtTransactionType,
     val date: Long,
     val description: String
 )

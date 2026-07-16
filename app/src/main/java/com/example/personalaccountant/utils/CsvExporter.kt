@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Environment
 import com.example.personalaccountant.data.Account
 import com.example.personalaccountant.data.Transaction
+import com.example.personalaccountant.data.TransactionType
 import java.io.File
 import java.io.FileWriter
 import java.io.PrintWriter
@@ -44,8 +45,8 @@ class CsvExporter(private val context: Context) {
                 writer.println("Fecha y Hora,Tipo,Categoria,Descripcion,Monto")
                 
                 transactions.forEach { tx ->
-                    val txType = if(tx.type == "EXPENSE") "Gasto" else if(tx.type == "INCOME") "Ingreso" else "Pago Tarjeta"
-                    val amount = if (tx.type == "EXPENSE") "-${tx.amount}" else "${tx.amount}"
+                    val txType = if(tx.type == TransactionType.EXPENSE) "Gasto" else if(tx.type == TransactionType.INCOME) "Ingreso" else "Pago Tarjeta"
+                    val amount = if (tx.type == TransactionType.EXPENSE) "-${tx.amount}" else "${tx.amount}"
                     val dateStr = formatDateTime(tx.date).replace(",", " ")
                     val desc = tx.description.replace(",", " ")
                     val cat = tx.category.replace(",", " ")
@@ -54,8 +55,8 @@ class CsvExporter(private val context: Context) {
                 }
                 
                 writer.println("")
-                val totalIncome = transactions.filter { it.type == "INCOME" }.sumOf { it.amount }
-                val totalExpense = transactions.filter { it.type == "EXPENSE" }.sumOf { it.amount }
+                val totalIncome = transactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
+                val totalExpense = transactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
                 writer.println("RESUMEN TOTAL")
                 writer.println("Total Ingresos,$totalIncome")
                 writer.println("Total Gastos,$totalExpense")

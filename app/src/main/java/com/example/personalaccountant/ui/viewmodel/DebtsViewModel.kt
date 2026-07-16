@@ -4,10 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.personalaccountant.data.CapturedTransaction
+import com.example.personalaccountant.data.CapturedTransactionStatus
 import com.example.personalaccountant.data.ClassificationRule
 import com.example.personalaccountant.data.DebtTransaction
+import com.example.personalaccountant.data.DebtTransactionType
 import com.example.personalaccountant.data.Person
 import com.example.personalaccountant.data.Transaction
+import com.example.personalaccountant.data.TransactionType
 import com.example.personalaccountant.data.repository.FinanceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
@@ -16,6 +19,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlin.math.absoluteValue
+import kotlin.math.roundToLong
 
 @HiltViewModel
 class DebtsViewModel @Inject constructor(private val repository: FinanceRepository) : ViewModel() {
@@ -41,13 +46,13 @@ class DebtsViewModel @Inject constructor(private val repository: FinanceReposito
             initialValue = emptyList()
         )
 
-    val totalOwedToMe: StateFlow<Double> = allPersons.map { persons ->
+    val totalOwedToMe: StateFlow<Long> = allPersons.map { persons ->
         persons.filter { it.balance > 0 }.sumOf { it.balance }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
-    val totalIOwe: StateFlow<Double> = allPersons.map { persons ->
-        persons.filter { it.balance < 0 }.sumOf { Math.abs(it.balance) }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+    val totalIOwe: StateFlow<Long> = allPersons.map { persons ->
+        persons.filter { it.balance < 0 }.sumOf { it.balance.absoluteValue }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
     
     fun getTransactionsForPerson(personId: Int): StateFlow<List<DebtTransaction>> {
         return repository.getTransactionsForPerson(personId).stateIn(
@@ -59,18 +64,18 @@ class DebtsViewModel @Inject constructor(private val repository: FinanceReposito
 
     fun addPerson(name: String, initialBalance: Double = 0.0, onComplete: (Int) -> Unit) {
         viewModelScope.launch {
-            val id = repository.addPerson(Person(name = name, balance = initialBalance))
+            val id = repository.addPerson(Person(name = name, balance = initialBalance.roundToLong()))
             onComplete(id.toInt())
         }
     }
     
-    fun addDebtTransaction(personId: Int, amount: Double, type: String, description: String) {
+    fun addDebtTransaction(personId: Int, amount: Long, type: String, description: String) {
         viewModelScope.launch {
             repository.addDebtTransaction(
                 DebtTransaction(
                     personId = personId,
                     amount = amount,
-                    type = type,
+                    type = DebtTransactionType.fromStorage(type),
                     date = System.currentTimeMillis(),
                     description = description
                 )
@@ -84,32 +89,39 @@ class DebtsViewModel @Inject constructor(private val repository: FinanceReposito
         type: String,
         category: String,
         description: String,
-        amount: Double
+        amount: Long
     ) {
         viewModelScope.launch {
             val transaction = Transaction(
-                type = type,
+                type = TransactionType.fromStorage(type),
                 amount = amount,
                 date = capturedTx.date,
                 description = description.ifBlank { capturedTx.extractedMerchant ?: "Transacción capturada" },
                 category = category,
                 accountId = accountId
             )
-            repository.addTransaction(transaction)
-            repository.updateCapturedTransactionStatus(capturedTx.id, "CLASSIFIED")
+            repository.classifyCapturedAsTransaction(capturedTx.id, transaction)
         }
     }
     
-    fun classifyAsDebt(capturedTx: CapturedTransaction, personId: Int, type: String, description: String, amount: Double) {
+    fun classifyAsDebt(capturedTx: CapturedTransaction, personId: Int, type: String, description: String, amount: Long) {
          viewModelScope.launch {
-            addDebtTransaction(personId, amount, type, description)
-            repository.updateCapturedTransactionStatus(capturedTx.id, "CLASSIFIED")
+            repository.classifyCapturedAsDebt(
+                capturedTx.id,
+                DebtTransaction(
+                    personId = personId,
+                    amount = amount,
+                    type = DebtTransactionType.fromStorage(type),
+                    date = capturedTx.date,
+                    description = description.ifBlank { capturedTx.extractedMerchant ?: "Movimiento de deuda capturado" }
+                )
+            )
         }
     }
 
     fun discardCapturedTransaction(capturedTx: CapturedTransaction) {
         viewModelScope.launch {
-            repository.updateCapturedTransactionStatus(capturedTx.id, "DISCARDED")
+            repository.updateCapturedTransactionStatus(capturedTx.id, CapturedTransactionStatus.DISCARDED)
         }
     }
     
@@ -129,3 +141,4 @@ class DebtsViewModelFactory(private val repository: FinanceRepository) : ViewMod
         throw IllegalArgumentException("Unknown ViewModel class")
     }
 }
+

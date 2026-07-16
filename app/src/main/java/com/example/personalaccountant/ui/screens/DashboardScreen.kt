@@ -79,6 +79,7 @@ import com.example.personalaccountant.ui.theme.BorderGray
 import com.example.personalaccountant.ui.viewmodel.DashboardUiEvent
 import com.example.personalaccountant.ui.viewmodel.DashboardViewModel
 import com.example.personalaccountant.ui.viewmodel.DebtsViewModel
+import com.example.personalaccountant.data.TransactionType
 import com.example.personalaccountant.utils.formatCurrencyWithSymbol
 import com.example.personalaccountant.utils.formatDateTime
 import androidx.compose.ui.graphics.Brush
@@ -122,6 +123,7 @@ fun DashboardScreen(
     val selectedAccountIds by viewModel.selectedAccountIds.collectAsStateWithLifecycle()
     val pendingCapturedTransactions by viewModel.pendingCapturedTransactions.collectAsStateWithLifecycle()
     val persons by debtsViewModel.allPersons.collectAsStateWithLifecycle()
+    val classificationRules by debtsViewModel.allRules.collectAsStateWithLifecycle()
     
     val scanState by viewModel.scanState.collectAsStateWithLifecycle()
     val scanMessage by viewModel.scanMessage.collectAsStateWithLifecycle()
@@ -589,7 +591,7 @@ fun DashboardScreen(
                                 ) {
                                     Text(tx.extractedMerchant ?: "Desconocido", modifier = Modifier.weight(1f), maxLines = 1)
                                     Text(
-                                        text = formatCurrencyWithSymbol(tx.extractedAmount ?: 0.0),
+                                        text = formatCurrencyWithSymbol(tx.extractedAmount ?: 0L),
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -762,15 +764,15 @@ fun DashboardScreen(
                                     .size(40.dp)
                                     .clip(CircleShape)
                                     .background(
-                                        if (transaction.type == "INCOME") IncomeGreen.copy(alpha = 0.1f)
+                                        if (transaction.type == TransactionType.INCOME) IncomeGreen.copy(alpha = 0.1f)
                                         else ExpenseRed.copy(alpha = 0.1f)
                                     ),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = if (transaction.type == "INCOME") Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
+                                    imageVector = if (transaction.type == TransactionType.INCOME) Icons.AutoMirrored.Filled.TrendingUp else Icons.AutoMirrored.Filled.TrendingDown,
                                     contentDescription = null,
-                                    tint = if (transaction.type == "INCOME") IncomeGreen else ExpenseRed,
+                                    tint = if (transaction.type == TransactionType.INCOME) IncomeGreen else ExpenseRed,
                                     modifier = Modifier.size(20.dp)
                                 )
                             }
@@ -789,8 +791,8 @@ fun DashboardScreen(
                             }
                         }
                         Text(
-                            text = "${if (transaction.type == "INCOME") "+" else "-"} ${formatCurrencyWithSymbol(transaction.amount)}",
-                            color = if (transaction.type == "INCOME") IncomeGreen else ExpenseRed,
+                            text = "${if (transaction.type == TransactionType.INCOME) "+" else "-"} ${formatCurrencyWithSymbol(transaction.amount)}",
+                            color = if (transaction.type == TransactionType.INCOME) IncomeGreen else ExpenseRed,
                             fontWeight = FontWeight.Black,
                             style = MaterialTheme.typography.titleMedium
                         )
@@ -831,6 +833,7 @@ fun DashboardScreen(
             capturedTx = tx,
             accounts = accounts,
             persons = persons,
+            classificationRules = classificationRules,
             onDismiss = { selectedCapturedTx = null },
             onClassifyAsRegular = { accountId, type, category, description, amount ->
                 debtsViewModel.classifyAsRegularTransaction(tx, accountId, type, category, description, amount)

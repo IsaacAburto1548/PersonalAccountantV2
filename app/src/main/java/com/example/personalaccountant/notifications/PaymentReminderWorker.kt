@@ -8,6 +8,7 @@ import androidx.core.app.NotificationCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
+import com.example.personalaccountant.data.CreditCardChargeStatus
 import com.example.personalaccountant.R
 import com.example.personalaccountant.data.repository.FinanceRepository
 import dagger.assisted.Assisted
@@ -29,7 +30,7 @@ class PaymentReminderWorker @AssistedInject constructor(
 
     override suspend fun doWork(): Result {
         val charges = repository.allCreditCardCharges.first()
-        val pendingCharges = charges.filter { charge: com.example.personalaccountant.data.CreditCardCharge -> charge.status == "PENDING" }
+        val pendingCharges = charges.filter { charge: com.example.personalaccountant.data.CreditCardCharge -> charge.status == CreditCardChargeStatus.PENDING }
         
         if (pendingCharges.isEmpty()) return Result.success()
 

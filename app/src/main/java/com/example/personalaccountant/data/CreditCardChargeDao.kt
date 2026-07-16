@@ -13,13 +13,13 @@ interface CreditCardChargeDao {
     fun getAllCharges(): Flow<List<CreditCardCharge>>
     
     @Query("SELECT * FROM credit_card_charges WHERE status = :status ORDER BY purchaseDate ASC")
-    fun getChargesByStatus(status: String): Flow<List<CreditCardCharge>>
+    fun getChargesByStatus(status: CreditCardChargeStatus): Flow<List<CreditCardCharge>>
     
     @Query("SELECT * FROM credit_card_charges WHERE status = 'PENDING' ORDER BY purchaseDate ASC")
     fun getPendingCharges(): Flow<List<CreditCardCharge>>
     
     @Query("SELECT SUM(amount - paidAmount) FROM credit_card_charges WHERE status = 'PENDING'")
-    fun getTotalPendingBalance(): Flow<Double?>
+    fun getTotalPendingBalance(): Flow<Long?>
     
     @Query("SELECT * FROM credit_card_charges WHERE id = :id")
     suspend fun getChargeById(id: Int): CreditCardCharge?
@@ -34,5 +34,5 @@ interface CreditCardChargeDao {
     suspend fun delete(charge: CreditCardCharge)
     
     @Query("UPDATE credit_card_charges SET status = :status, paidAmount = :paidAmount WHERE id = :id")
-    suspend fun updateChargeStatus(id: Int, status: String, paidAmount: Double)
+    suspend fun updateChargeStatus(id: Int, status: CreditCardChargeStatus, paidAmount: Long)
 }

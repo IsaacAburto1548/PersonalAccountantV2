@@ -91,6 +91,7 @@ import com.example.personalaccountant.ui.viewmodel.CreditCardViewModel
 import com.example.personalaccountant.utils.formatCurrency
 import com.example.personalaccountant.utils.formatCurrencyWithSymbol
 import com.example.personalaccountant.utils.formatDate
+import com.example.personalaccountant.data.CreditCardChargeStatus
 import com.example.personalaccountant.utils.formatDateShort
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -368,7 +369,7 @@ fun CreditCardChargeItem(
     charge: CreditCardCharge,
     onEdit: () -> Unit
 ) {
-    val isPaid = charge.status == "PAID"
+    val isPaid = charge.status == CreditCardChargeStatus.PAID
     val statusColor = if (isPaid) IncomeGreen else Color(0xFFF57C00)
     val containerColor = if (isPaid) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f) else MaterialTheme.colorScheme.surface
     
@@ -425,7 +426,7 @@ fun CreditCardChargeItem(
             if (!isPaid && charge.paidAmount > 0) {
                 Spacer(modifier = Modifier.height(12.dp))
                 LinearProgressIndicator(
-                    progress = (charge.paidAmount / charge.amount).toFloat(),
+                    progress = (charge.paidAmount.toFloat() / charge.amount.toFloat()),
                     modifier = Modifier.fillMaxWidth().height(6.dp).clip(CircleShape),
                     color = statusColor,
                     trackColor = statusColor.copy(alpha = 0.1f)
@@ -702,7 +703,7 @@ fun EditChargeDialog(
 @Composable
 fun MakePaymentDialog(
     accounts: List<com.example.personalaccountant.data.Account>,
-    currentBalance: Double,
+    currentBalance: Long,
     onDismiss: () -> Unit,
     onConfirm: (Double, Int, String) -> Unit
 ) {

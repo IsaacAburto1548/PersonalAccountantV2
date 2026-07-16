@@ -37,6 +37,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.personalaccountant.data.Account
+import com.example.personalaccountant.data.AccountType
 import com.example.personalaccountant.ui.theme.ExpenseRed
 import com.example.personalaccountant.ui.theme.IncomeGreen
 import com.example.personalaccountant.utils.formatCurrencyWithSymbol
@@ -56,9 +57,9 @@ fun AccountCard(
     var showMenu by remember { mutableStateOf(false) }
 
     val icon = when (account.type) {
-        "CASH" -> Icons.Default.AccountBalanceWallet
-        "CARD" -> Icons.Default.CreditCard
-        "SAVINGS" -> Icons.Default.Savings
+        AccountType.CASH -> Icons.Default.AccountBalanceWallet
+        AccountType.CARD -> Icons.Default.CreditCard
+        AccountType.SAVINGS -> Icons.Default.Savings
         else -> Icons.Default.AccountBalanceWallet
     }
 
@@ -127,10 +128,11 @@ fun AccountCard(
                         )
                         Text(
                             text = when (account.type) {
-                                "CASH" -> "Efectivo"
-                                "CARD" -> "Tarjeta"
-                                "SAVINGS" -> "Ahorros"
-                                else -> account.type
+                                AccountType.CASH -> "Efectivo"
+                                AccountType.BANK -> "Banco"
+                                AccountType.CARD -> "Tarjeta"
+                                AccountType.SAVINGS -> "Ahorros"
+                                AccountType.OTHER -> "Otra"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)

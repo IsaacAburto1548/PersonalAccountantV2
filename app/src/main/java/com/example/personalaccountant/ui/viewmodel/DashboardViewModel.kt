@@ -5,8 +5,11 @@ import androidx.lifecycle.viewModelScope
 import android.content.Context
 import android.net.Uri
 import com.example.personalaccountant.data.Account
+import com.example.personalaccountant.data.AccountType
+import com.example.personalaccountant.data.CapturedTransactionStatus
 import com.example.personalaccountant.data.CapturedTransaction
 import com.example.personalaccountant.data.Transaction
+import com.example.personalaccountant.data.TransactionType
 import com.example.personalaccountant.data.repository.FinanceRepository
 import com.example.personalaccountant.utils.ReceiptScanner
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -28,6 +31,7 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 import javax.inject.Inject
+import kotlin.math.roundToLong
 
 sealed class DashboardUiEvent {
     data class ShowSnackbar(val message: String) : DashboardUiEvent()
@@ -35,13 +39,13 @@ sealed class DashboardUiEvent {
     data class CsvGenerated(val file: File) : DashboardUiEvent()
 }
 
-data class SpendingCategory(val category: String, val amount: Double, val percentage: Float)
-data class IncomeExpenseStat(val income: Double, val expense: Double)
+data class SpendingCategory(val category: String, val amount: Long, val percentage: Float)
+data class IncomeExpenseStat(val income: Long, val expense: Long)
 
 sealed class DashboardUiState {
     object Loading : DashboardUiState()
     data class Success(
-        val totalBalance: Double,
+        val totalBalance: Long,
         val accounts: List<Account>,
         val recentTransactions: List<Transaction>,
         val spendingByCategory: List<SpendingCategory>
@@ -60,8 +64,8 @@ class DashboardViewModel @Inject constructor(
     private val _uiEvent = Channel<DashboardUiEvent>()
     val uiEvent = _uiEvent.receiveAsFlow()
 
-    val totalBalance: StateFlow<Double> = repository.totalBalance
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+    val totalBalance: StateFlow<Long> = repository.totalBalance
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
     val isDarkMode: StateFlow<Boolean> = preferenceManager.isDarkMode
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
@@ -75,9 +79,9 @@ class DashboardViewModel @Inject constructor(
         accountList.firstOrNull { it.id == activeId } ?: accountList.firstOrNull()
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    val activeAccountBalance: StateFlow<Double> = activeAccount
-        .map { it?.currentBalance ?: 0.0 }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+    val activeAccountBalance: StateFlow<Long> = activeAccount
+        .map { it?.currentBalance ?: 0L }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
     val pendingCapturedTransactions: StateFlow<List<com.example.personalaccountant.data.CapturedTransaction>> = repository.pendingCapturedTransactions
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -139,14 +143,14 @@ class DashboardViewModel @Inject constructor(
 
     val spendingByCategory: StateFlow<List<SpendingCategory>> = recentTransactions
         .map { transactions ->
-            val expenses = transactions.filter { it.type == "EXPENSE" }
+            val expenses = transactions.filter { it.type == TransactionType.EXPENSE }
             val total = expenses.sumOf { it.amount }
-            if (total == 0.0) return@map emptyList()
+            if (total == 0L) return@map emptyList()
             expenses
                 .groupBy { it.category }
                 .map { (category, txs) ->
                     val amount = txs.sumOf { it.amount }
-                    SpendingCategory(category, amount, (amount / total).toFloat())
+                    SpendingCategory(category, amount, (amount.toDouble() / total.toDouble()).toFloat())
                 }
                 .sortedByDescending { it.amount }
                 .take(5)
@@ -155,16 +159,16 @@ class DashboardViewModel @Inject constructor(
 
     val incomeExpenseStat: StateFlow<IncomeExpenseStat> = recentTransactions
         .map { transactions ->
-            val income = transactions.filter { it.type == "INCOME" }.sumOf { it.amount }
-            val expense = transactions.filter { it.type == "EXPENSE" }.sumOf { it.amount }
+            val income = transactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
+            val expense = transactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
             IncomeExpenseStat(income, expense)
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), IncomeExpenseStat(0.0, 0.0))
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), IncomeExpenseStat(0L, 0L))
 
     private val currentMonth = Calendar.getInstance().get(Calendar.MONTH)
     private val currentYear = Calendar.getInstance().get(Calendar.YEAR)
 
-    val chartData: StateFlow<Map<String, Double>> = repository.allTransactions.map { transactions ->
+    val chartData: StateFlow<Map<String, Long>> = repository.allTransactions.map { transactions ->
         val monthTxs = transactions.filter { tx ->
             val cal = Calendar.getInstance().apply { timeInMillis = tx.date }
             cal.get(Calendar.MONTH) == currentMonth && cal.get(Calendar.YEAR) == currentYear
@@ -220,8 +224,8 @@ class DashboardViewModel @Inject constructor(
         viewModelScope.launch {
             val currentAccounts = repository.allAccounts.first()
             if (currentAccounts.isEmpty()) {
-                repository.addAccount(Account(name = "Efectivo", currentBalance = 0.0, type = "CASH"))
-                repository.addAccount(Account(name = "Cuenta Principal", currentBalance = 0.0, type = "BANK"))
+                repository.addAccount(Account(name = "Efectivo", currentBalance = 0L, type = AccountType.CASH))
+                repository.addAccount(Account(name = "Cuenta Principal", currentBalance = 0L, type = AccountType.BANK))
                 _uiEvent.send(DashboardUiEvent.ShowSnackbar("Cuentas iniciales creadas"))
             }
             onDone?.invoke()
@@ -230,7 +234,7 @@ class DashboardViewModel @Inject constructor(
 
     fun addAccount(name: String, balance: Double, type: String) {
         viewModelScope.launch {
-            repository.addAccount(Account(name = name, currentBalance = balance, type = type))
+            repository.addAccount(Account(name = name, currentBalance = balance.roundToLong(), type = AccountType.fromStorage(type)))
             _uiEvent.send(DashboardUiEvent.ShowSnackbar("Cuenta creada: $name"))
         }
     }
@@ -289,13 +293,13 @@ class DashboardViewModel @Inject constructor(
 
                 val transaction = CapturedTransaction(
                     originalText = result.rawText.take(500),
-                    extractedAmount = result.amount,
+                    extractedAmount = result.amount?.roundToLong(),
                     extractedMerchant = result.merchant,
                     extractedCategory = result.category,
-                    extractedType = result.type,
+                    extractedType = TransactionType.fromStorage(result.type),
                     date = System.currentTimeMillis(),
                     sourcePackage = "SCANNER",
-                    status = "PENDING"
+                    status = CapturedTransactionStatus.PENDING
                 )
                 val id = repository.addCapturedTransaction(transaction)
                 _lastScannedTransaction.value = transaction.copy(id = id.toInt())
@@ -329,8 +333,8 @@ class DashboardViewModel @Inject constructor(
                 movements.forEach { movement ->
                     repository.addTransaction(
                         Transaction(
-                            type = movement.type,
-                            amount = movement.amount,
+                            type = TransactionType.fromStorage(movement.type),
+                            amount = movement.amount.roundToLong(),
                             date = movement.date.toTimestampOrNow(),
                             description = movement.description.ifBlank { "Movimiento bancario" },
                             category = movement.category.ifBlank { "General" },

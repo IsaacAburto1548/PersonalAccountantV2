@@ -7,6 +7,6 @@ import androidx.room.PrimaryKey
 data class Account(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val name: String,
-    val currentBalance: Double,
-    val type: String // "CASH", "CARD", "SAVINGS"
+    val currentBalance: Long,
+    val type: AccountType
 )

@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Environment
 import com.example.personalaccountant.data.Transaction
 import com.example.personalaccountant.data.Account
+import com.example.personalaccountant.data.TransactionType
 import com.itextpdf.kernel.colors.DeviceRgb
 import com.itextpdf.kernel.pdf.PdfDocument
 import com.itextpdf.kernel.pdf.PdfWriter
@@ -81,19 +82,20 @@ class PdfExporter(private val context: Context) {
                 transTable.addCell(sdf.format(Date(tx.date)))
                 transTable.addCell(tx.description)
                 transTable.addCell(tx.category)
-                val amountText = if (tx.type == "EXPENSE") "-${formatCurrency(tx.amount)}" else formatCurrency(tx.amount)
+                val amountText = if (tx.type == TransactionType.EXPENSE) "-${formatCurrency(tx.amount)}" else formatCurrency(tx.amount)
                 transTable.addCell(amountText)
             }
             document.add(transTable)
 
             // Totals
-            val totalIncome = transactions.filter { it.type == "INCOME" }.sumOf { it.amount }
-            val totalExpense = transactions.filter { it.type == "EXPENSE" }.sumOf { it.amount }
+            val totalIncome = transactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
+            val totalExpense = transactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
             
             document.add(Paragraph("\n"))
             document.add(Paragraph("Total Ingresos: ${formatCurrencyWithSymbol(totalIncome)}").setFontColor(DeviceRgb(46, 125, 50)))
             document.add(Paragraph("Total Gastos: ${formatCurrencyWithSymbol(totalExpense)}").setFontColor(DeviceRgb(211, 47, 47)))
             document.add(Paragraph("Balance Neto: ${formatCurrencyWithSymbol(totalIncome - totalExpense)}").setBold())
+            document.add(Paragraph("Generado con Financify - IBI / Isaac Build Ideas").setFontSize(9f).setFontColor(DeviceRgb(120, 120, 120)))
 
             document.close()
             return file

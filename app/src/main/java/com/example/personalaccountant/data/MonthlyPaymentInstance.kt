@@ -27,7 +27,7 @@ data class MonthlyPaymentInstance(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val ruleId: Int,
     val dueDate: Long,
-    val amount: Double,
-    val status: String, // "PENDING", "PAID"
+    val amount: Long,
+    val status: FixedPaymentStatus,
     val transactionId: Int? = null // Link to the actual transaction when paid
 )

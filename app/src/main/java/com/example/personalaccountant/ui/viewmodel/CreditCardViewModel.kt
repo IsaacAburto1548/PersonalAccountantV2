@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import kotlin.math.roundToLong
 
 sealed class CreditCardUiEvent {
     data class ShowSnackbar(val message: String, val deletedCharge: CreditCardCharge?) : CreditCardUiEvent()
@@ -29,8 +30,8 @@ class CreditCardViewModel @Inject constructor(
     val pendingCharges: StateFlow<List<CreditCardCharge>> = repository.pendingCreditCardCharges
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val totalPendingBalance: StateFlow<Double> = repository.totalPendingCreditCardBalance
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
+    val totalPendingBalance: StateFlow<Long> = repository.totalPendingCreditCardBalance
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0L)
 
     val accounts: StateFlow<List<Account>> = repository.allAccounts
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -40,13 +41,13 @@ class CreditCardViewModel @Inject constructor(
 
     fun addCharge(amount: Double, description: String, purchaseDate: Long) {
         viewModelScope.launch {
-            repository.addCreditCardCharge(amount, description, purchaseDate)
+            repository.addCreditCardCharge(amount.roundToLong(), description, purchaseDate)
         }
     }
 
     fun makePayment(amount: Double, accountId: Int, description: String = "Abono Tarjeta de Crédito") {
         viewModelScope.launch {
-            repository.makeCreditCardPayment(amount, accountId, description)
+            repository.makeCreditCardPayment(amount.roundToLong(), accountId, description)
         }
     }
 

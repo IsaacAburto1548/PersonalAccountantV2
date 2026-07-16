@@ -1,8 +1,13 @@
 package com.example.personalaccountant.ui.screens
 
+import android.content.Intent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -30,8 +35,11 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
+import com.example.personalaccountant.data.backup.BackupImportMode
+import com.example.personalaccountant.data.prefs.GeminiApiKeyState
 import com.example.personalaccountant.ui.viewmodel.SettingsViewModel
 import com.example.personalaccountant.ui.viewmodel.VerificationState
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -39,11 +47,44 @@ fun SettingsScreen(
     viewModel: SettingsViewModel = hiltViewModel()
 ) {
     val geminiApiKey by viewModel.geminiApiKey.collectAsState()
+    val geminiApiKeyState by viewModel.geminiApiKeyState.collectAsState()
+    val monitoredPackages by viewModel.monitoredNotificationPackages.collectAsState()
+    val backupPreview by viewModel.backupPreview.collectAsState()
+    val backupResult by viewModel.backupImportResult.collectAsState()
+    val backupError by viewModel.backupError.collectAsState()
+    val encryptedBackupNeedsPassword by viewModel.encryptedBackupNeedsPassword.collectAsState()
     val verificationState by viewModel.verificationState.collectAsState()
+    val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    val coroutineScope = rememberCoroutineScope()
 
     var localApiKey by remember(geminiApiKey) { mutableStateOf(geminiApiKey) }
+    var localMonitoredPackages by remember(monitoredPackages) {
+        mutableStateOf(monitoredPackages.sorted().joinToString("\n"))
+    }
     var showKey by remember { mutableStateOf(false) }
+    var showAppPicker by remember { mutableStateOf(false) }
+    var pendingExportJson by remember { mutableStateOf<String?>(null) }
+    var backupPassword by remember { mutableStateOf("") }
+    var unlockBackupPassword by remember { mutableStateOf("") }
+    val installedApps = remember(context) { context.loadLaunchableApps() }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val json = pendingExportJson ?: return@rememberLauncherForActivityResult
+        pendingExportJson = null
+        if (uri != null) {
+            context.contentResolver.openOutputStream(uri)?.use { stream ->
+                stream.write(json.toByteArray(Charsets.UTF_8))
+            }
+        }
+    }
+    val importBackupLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                viewModel.loadBackupPreview(stream.readBytes().toString(Charsets.UTF_8))
+            }
+        }
+    }
 
     val isGeminiActive = geminiApiKey.isNotBlank() && verificationState == VerificationState.Valid
 
@@ -185,6 +226,14 @@ fun SettingsScreen(
                         }
                     }
 
+                    AnimatedVisibility(geminiApiKeyState == GeminiApiKeyState.Invalidated) {
+                        Text(
+                            "La API Key guardada ya no se puede descifrar. Vuelve a ingresarla.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = { viewModel.saveAndVerifyKey(localApiKey) },
@@ -258,6 +307,317 @@ fun SettingsScreen(
                     }
                 }
             }
+
+
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                elevation = CardDefaults.cardElevation(2.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        "Respaldos",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Exporta o restaura tus cuentas, movimientos, deudas, pagos fijos, capturas y reglas. No se exporta la API Key.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = backupPassword,
+                        onValueChange = { backupPassword = it },
+                        label = { Text("Contraseña opcional para cifrar") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                coroutineScope.launch {
+                                    val json = viewModel.buildBackupJson(backupPassword)
+                                    pendingExportJson = json
+                                    exportBackupLauncher.launch(
+                                        if (backupPassword.isBlank()) "financify-backup.json" else "financify-backup-encrypted.json"
+                                    )
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Exportar")
+                        }
+                        OutlinedButton(
+                            onClick = { importBackupLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Importar")
+                        }
+                    }
+                }
+            }
+
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                elevation = CardDefaults.cardElevation(2.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        "Notificaciones monitoreadas",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "La app solo procesara notificaciones de estos paquetes exactos. Agrega aqui el paquete de tu banco si no aparece.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = localMonitoredPackages,
+                        onValueChange = { localMonitoredPackages = it },
+                        label = { Text("Un paquete por linea") },
+                        placeholder = { Text("com.google.android.apps.walletnfcrel") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(140.dp),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text)
+                    )
+                    OutlinedButton(
+                        onClick = { showAppPicker = true },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Elegir apps instaladas")
+                    }
+                    Button(
+                        onClick = { viewModel.saveMonitoredNotificationPackages(localMonitoredPackages) },
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Guardar apps monitoreadas")
+                    }
+                }
+            }
+
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                elevation = CardDefaults.cardElevation(1.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        "Acerca de Financify",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        "Financify - Built by IBI / Isaac Build Ideas",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        "Gestion financiera personal offline-first.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
     }
+
+    backupPreview?.let { preview ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissBackupMessages,
+            title = { Text("Importar respaldo") },
+            text = {
+                Text(
+                    "Respaldo de ${preview.application}\n" +
+                        "Exportado: ${preview.exportedAt ?: "Sin fecha"}\n\n" +
+                        "Cuentas: ${preview.accounts}\n" +
+                        "Movimientos: ${preview.transactions}\n" +
+                        "Personas: ${preview.persons}\n" +
+                        "Deudas: ${preview.debtTransactions}\n" +
+                        "Pagos fijos: ${preview.fixedRules}\n" +
+                        "Cargos de tarjeta: ${preview.creditCardCharges}\n" +
+                        "Capturas: ${preview.capturedTransactions}\n" +
+                        "Reglas: ${preview.classificationRules}\n\n" +
+                        "Fusionar conserva tus datos actuales. Reemplazar borra los datos financieros actuales y restaura este archivo."
+                )
+            },
+            confirmButton = {
+                Button(onClick = { viewModel.importPendingBackup(BackupImportMode.MERGE) }) {
+                    Text("Fusionar")
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { viewModel.importPendingBackup(BackupImportMode.REPLACE) }) {
+                        Text("Reemplazar", color = MaterialTheme.colorScheme.error)
+                    }
+                    TextButton(onClick = viewModel::dismissBackupMessages) {
+                        Text("Cancelar")
+                    }
+                }
+            }
+        )
+    }
+
+    backupResult?.let { result ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissBackupMessages,
+            title = { Text("Respaldo importado") },
+            text = {
+                Text(
+                    "Modo: ${result.mode}\n" +
+                        "Cuentas: ${result.importedAccounts}\n" +
+                        "Movimientos: ${result.importedTransactions}\n" +
+                        "Personas: ${result.importedPersons}\n" +
+                        "Deudas: ${result.importedDebtTransactions}\n" +
+                        "Pagos fijos: ${result.importedFixedRules}\n" +
+                        "Cargos de tarjeta: ${result.importedCreditCardCharges}\n" +
+                        "Capturas: ${result.importedCapturedTransactions}\n" +
+                        "Reglas: ${result.importedClassificationRules}\n" +
+                        "Duplicados omitidos: ${result.skippedDuplicates}"
+                )
+            },
+            confirmButton = {
+                Button(onClick = viewModel::dismissBackupMessages) {
+                    Text("Listo")
+                }
+            }
+        )
+    }
+
+    backupError?.let { message ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissBackupMessages,
+            title = { Text("No se pudo procesar") },
+            text = { Text(message) },
+            confirmButton = {
+                Button(onClick = viewModel::dismissBackupMessages) {
+                    Text("Entendido")
+                }
+            }
+        )
+    }
+
+    if (encryptedBackupNeedsPassword) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissBackupMessages,
+            title = { Text("Respaldo cifrado") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Ingresa la contraseña para previsualizar este respaldo.")
+                    OutlinedTextField(
+                        value = unlockBackupPassword,
+                        onValueChange = { unlockBackupPassword = it },
+                        label = { Text("Contraseña") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = { viewModel.unlockEncryptedBackup(unlockBackupPassword) },
+                    enabled = unlockBackupPassword.isNotBlank()
+                ) {
+                    Text("Abrir")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissBackupMessages) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+    if (showAppPicker) {
+        val selectedPackages = localMonitoredPackages
+            .lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .toMutableSet()
+
+        AlertDialog(
+            onDismissRequest = { showAppPicker = false },
+            title = { Text("Apps monitoreadas") },
+            text = {
+                LazyColumn(
+                    modifier = Modifier.height(420.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    items(installedApps) { app ->
+                        val selected = selectedPackages.contains(app.packageName)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = selected,
+                                onCheckedChange = { checked ->
+                                    if (checked) selectedPackages.add(app.packageName) else selectedPackages.remove(app.packageName)
+                                    localMonitoredPackages = selectedPackages.sorted().joinToString("\n")
+                                }
+                            )
+                            Column {
+                                Text(app.label, style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    app.packageName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(onClick = { showAppPicker = false }) {
+                    Text("Listo")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAppPicker = false }) {
+                    Text("Cancelar")
+                }
+            }
+        )
+    }
+
+}
+
+private data class LaunchableApp(
+    val label: String,
+    val packageName: String
+)
+
+private fun android.content.Context.loadLaunchableApps(): List<LaunchableApp> {
+    val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+    return packageManager.queryIntentActivities(intent, 0)
+        .map { resolveInfo ->
+            LaunchableApp(
+                label = resolveInfo.loadLabel(packageManager).toString(),
+                packageName = resolveInfo.activityInfo.packageName
+            )
+        }
+        .distinctBy { it.packageName }
+        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
 }

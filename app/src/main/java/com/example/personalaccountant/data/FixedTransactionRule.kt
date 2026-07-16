@@ -19,8 +19,8 @@ import androidx.room.PrimaryKey
 )
 data class FixedTransactionRule(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
-    val type: String, // "INCOME", "EXPENSE"
-    val baseAmount: Double,
+    val type: TransactionType,
+    val baseAmount: Long,
     val dayOfMonth: Int, // 1-31 (used only when frequencyType = "MONTHLY")
     val description: String,
     val accountId: Int,

@@ -7,11 +7,15 @@ import androidx.room.PrimaryKey
 data class CapturedTransaction(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val originalText: String,
-    val extractedAmount: Double?,
+    val extractedAmount: Long?,
     val extractedMerchant: String?,
     val extractedCategory: String? = null,
-    val extractedType: String? = null,
+    val extractedType: TransactionType? = null,
     val date: Long,
     val sourcePackage: String,
-    val status: String = "PENDING" // "PENDING", "CLASSIFIED", "DISCARDED"
+    val status: CapturedTransactionStatus = CapturedTransactionStatus.PENDING,
+    val captureFingerprint: String? = null,
+    val isPossibleDuplicate: Boolean = false,
+    val classifiedTransactionId: Int? = null,
+    val classifiedDebtTransactionId: Int? = null
 )

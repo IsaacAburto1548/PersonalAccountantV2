@@ -5,6 +5,7 @@ import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.EventRepeat
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PieChart
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -62,6 +63,16 @@ fun BottomNavigationBar(
             onClick = {
                 if (currentRoute != "debts") {
                     onNavigate?.invoke("debts") ?: navController.navigate("debts")
+                }
+            }
+        )
+        NavigationBarItem(
+            icon = { Icon(Icons.Default.AutoFixHigh, contentDescription = "Herramientas") },
+            label = { Text("Herram.", fontWeight = if (currentRoute == "tools") FontWeight.Bold else FontWeight.Normal) },
+            selected = currentRoute == "tools",
+            onClick = {
+                if (currentRoute != "tools") {
+                    onNavigate?.invoke("tools") ?: navController.navigate("tools")
                 }
             }
         )

@@ -43,6 +43,11 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            tools:node="remove" />
+
         <service
             android:name=".notifications.TransactionNotificationListenerService"
             android:label="@string/app_name"

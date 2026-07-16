@@ -34,6 +34,9 @@ interface FixedTransactionDao {
     @Query("SELECT * FROM monthly_payment_instances WHERE dueDate BETWEEN :startDate AND :endDate ORDER BY dueDate ASC")
     fun getInstancesByDateRange(startDate: Long, endDate: Long): Flow<List<MonthlyPaymentInstance>>
 
+    @Query("SELECT * FROM monthly_payment_instances ORDER BY dueDate ASC")
+    fun getAllInstances(): Flow<List<MonthlyPaymentInstance>>
+
     @Insert
     suspend fun insertInstance(instance: MonthlyPaymentInstance)
 

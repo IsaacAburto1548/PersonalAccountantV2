@@ -24,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,7 +32,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.example.personalaccountant.data.Account
 import com.example.personalaccountant.data.CapturedTransaction
+import com.example.personalaccountant.data.ClassificationRule
+import com.example.personalaccountant.data.DebtTransactionType
 import com.example.personalaccountant.data.Person
+import com.example.personalaccountant.data.TransactionType
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -41,24 +43,42 @@ fun ClassificationDialog(
     capturedTx: CapturedTransaction,
     accounts: List<Account>,
     persons: List<Person>,
+    classificationRules: List<ClassificationRule> = emptyList(),
     onDismiss: () -> Unit,
-    onClassifyAsRegular: (accountId: Int, type: String, category: String, description: String, amount: Double) -> Unit,
-    onClassifyAsDebt: (personId: Int, type: String, description: String, amount: Double) -> Unit,
+    onClassifyAsRegular: (accountId: Int, type: String, category: String, description: String, amount: Long) -> Unit,
+    onClassifyAsDebt: (personId: Int, type: String, description: String, amount: Long) -> Unit,
     onAddPerson: (String) -> Unit,
     onDiscard: () -> Unit
 ) {
-    var classificationMode by remember { mutableStateOf("REGULAR") } // "REGULAR" or "DEBT"
+    val matchedRule = remember(capturedTx, classificationRules) {
+        val searchableText = listOfNotNull(capturedTx.originalText, capturedTx.extractedMerchant)
+            .joinToString(" ")
+            .lowercase()
+        classificationRules.firstOrNull { rule ->
+            rule.keyword.isNotBlank() && searchableText.contains(rule.keyword.lowercase())
+        }
+    }
+    val suggestedTransactionType = remember(matchedRule, capturedTx) {
+        matchedRule?.suggestedTransactionType?.let(TransactionType::fromStorage) ?: capturedTx.extractedType ?: TransactionType.EXPENSE
+    }
+    val suggestedDebtType = remember(matchedRule) {
+        matchedRule?.suggestedTransactionType?.let(DebtTransactionType::fromStorage) ?: DebtTransactionType.LENT
+    }
+    val hasDebtSuggestion = matchedRule?.suggestedPersonId != null ||
+        matchedRule?.suggestedTransactionType?.let { value -> DebtTransactionType.entries.any { it.name == value } } == true
+
+    var classificationMode by remember { mutableStateOf(if (hasDebtSuggestion) "DEBT" else "REGULAR") } // "REGULAR" or "DEBT"
     
     // Regular state
     var selectedAccountId by remember { mutableIntStateOf(accounts.firstOrNull()?.id ?: -1) }
-    var selectedType by remember { mutableStateOf(capturedTx.extractedType ?: "EXPENSE") }
-    var category by remember { mutableStateOf(capturedTx.extractedCategory ?: "General") }
+    var selectedType by remember { mutableStateOf(suggestedTransactionType) }
+    var category by remember { mutableStateOf(matchedRule?.suggestedCategory ?: capturedTx.extractedCategory ?: "General") }
     var description by remember { mutableStateOf(capturedTx.extractedMerchant ?: "") }
-    var amount by remember { mutableDoubleStateOf(capturedTx.extractedAmount ?: 0.0) }
+    var amount by remember { mutableStateOf((capturedTx.extractedAmount ?: 0L).toString()) }
     
     // Debt state
-    var selectedPersonId by remember { mutableIntStateOf(persons.firstOrNull()?.id ?: -1) }
-    var debtType by remember { mutableStateOf("LENT") } // LENT, BORROWED, REPAYMENT_FROM, REPAYMENT_TO
+    var selectedPersonId by remember { mutableIntStateOf(matchedRule?.suggestedPersonId ?: persons.firstOrNull()?.id ?: -1) }
+    var debtType by remember { mutableStateOf(suggestedDebtType) }
 
     var accountExpanded by remember { mutableStateOf(false) }
     var personExpanded by remember { mutableStateOf(false) }
@@ -83,6 +103,13 @@ fun ClassificationDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                matchedRule?.let { rule ->
+                    Text(
+                        text = "Sugerencia por regla: ${rule.keyword}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
                 
                 Spacer(modifier = Modifier.height(8.dp))
                 
@@ -106,8 +133,8 @@ fun ClassificationDialog(
                 Spacer(modifier = Modifier.height(8.dp))
 
                 OutlinedTextField(
-                    value = amount.toString(),
-                    onValueChange = { amount = it.toDoubleOrNull() ?: 0.0 },
+                    value = amount,
+                    onValueChange = { amount = it },
                     label = { Text("Monto") },
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -128,7 +155,7 @@ fun ClassificationDialog(
                         onExpandedChange = { typeExpanded = !typeExpanded }
                     ) {
                         OutlinedTextField(
-                            value = if (selectedType == "INCOME") "Ingreso" else "Gasto",
+                            value = if (selectedType == TransactionType.INCOME) "Ingreso" else "Gasto",
                             onValueChange = {},
                             readOnly = true,
                             label = { Text("Tipo") },
@@ -144,11 +171,11 @@ fun ClassificationDialog(
                         ) {
                             DropdownMenuItem(
                                 text = { Text("Gasto") },
-                                onClick = { selectedType = "EXPENSE"; typeExpanded = false }
+                                onClick = { selectedType = TransactionType.EXPENSE; typeExpanded = false }
                             )
                             DropdownMenuItem(
                                 text = { Text("Ingreso") },
-                                onClick = { selectedType = "INCOME"; typeExpanded = false }
+                                onClick = { selectedType = TransactionType.INCOME; typeExpanded = false }
                             )
                         }
                     }
@@ -244,10 +271,10 @@ fun ClassificationDialog(
                         onExpandedChange = { debtTypeExpanded = !debtTypeExpanded }
                     ) {
                         val typeDisplay = when (debtType) {
-                            "LENT" -> "Le presté dinero"
-                            "BORROWED" -> "Me prestó dinero"
-                            "REPAYMENT_FROM" -> "Me pagó su deuda"
-                            "REPAYMENT_TO" -> "Le pagué mi deuda"
+                            DebtTransactionType.LENT -> "Le presté dinero"
+                            DebtTransactionType.BORROWED -> "Me prestó dinero"
+                            DebtTransactionType.REPAYMENT_FROM -> "Me pagó su deuda"
+                            DebtTransactionType.REPAYMENT_TO -> "Le pagué mi deuda"
                             else -> ""
                         }
                         OutlinedTextField(
@@ -265,10 +292,10 @@ fun ClassificationDialog(
                             expanded = debtTypeExpanded,
                             onDismissRequest = { debtTypeExpanded = false }
                         ) {
-                            DropdownMenuItem(text = { Text("Le presté dinero") }, onClick = { debtType = "LENT"; debtTypeExpanded = false })
-                            DropdownMenuItem(text = { Text("Me prestó dinero") }, onClick = { debtType = "BORROWED"; debtTypeExpanded = false })
-                            DropdownMenuItem(text = { Text("Me pagó su deuda") }, onClick = { debtType = "REPAYMENT_FROM"; debtTypeExpanded = false })
-                            DropdownMenuItem(text = { Text("Le pagué mi deuda") }, onClick = { debtType = "REPAYMENT_TO"; debtTypeExpanded = false })
+                            DropdownMenuItem(text = { Text("Le presté dinero") }, onClick = { debtType = DebtTransactionType.LENT; debtTypeExpanded = false })
+                            DropdownMenuItem(text = { Text("Me prestó dinero") }, onClick = { debtType = DebtTransactionType.BORROWED; debtTypeExpanded = false })
+                            DropdownMenuItem(text = { Text("Me pagó su deuda") }, onClick = { debtType = DebtTransactionType.REPAYMENT_FROM; debtTypeExpanded = false })
+                            DropdownMenuItem(text = { Text("Le pagué mi deuda") }, onClick = { debtType = DebtTransactionType.REPAYMENT_TO; debtTypeExpanded = false })
                         }
                     }
                 }
@@ -279,7 +306,7 @@ fun ClassificationDialog(
                 onClick = {
                     if (classificationMode == "REGULAR") {
                         if (selectedAccountId != -1) {
-                            onClassifyAsRegular(selectedAccountId, selectedType, category, description, amount)
+                            onClassifyAsRegular(selectedAccountId, selectedType.name, category, description, amount.toLongOrNull() ?: 0L)
                         }
                     } else {
                         if (isAddingNewPerson) {
@@ -293,7 +320,7 @@ fun ClassificationDialog(
                             }
                         } else {
                             if (selectedPersonId != -1) {
-                                onClassifyAsDebt(selectedPersonId, debtType, description, amount)
+                                onClassifyAsDebt(selectedPersonId, debtType.name, description, amount.toLongOrNull() ?: 0L)
                             }
                         }
                     }

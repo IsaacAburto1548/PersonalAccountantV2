@@ -3,7 +3,9 @@ package com.example.personalaccountant.ui.viewmodel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.personalaccountant.data.Account
+import com.example.personalaccountant.data.AccountType
 import com.example.personalaccountant.data.Transaction
+import com.example.personalaccountant.data.TransactionType
 import com.example.personalaccountant.data.repository.FinanceRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -20,6 +22,7 @@ import java.util.Calendar
 import com.example.personalaccountant.data.prefs.PreferenceManager
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
+import kotlin.math.roundToLong
 
 sealed class TransactionUiEvent {
     data class ShowSnackbar(val message: String, val deletedTx: Transaction?) : TransactionUiEvent()
@@ -104,8 +107,8 @@ class TransactionViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             val transaction = Transaction(
-                type = type,
-                amount = amount,
+                type = TransactionType.fromStorage(type),
+                amount = amount.roundToLong(),
                 date = date,
                 description = description,
                 category = category,
@@ -126,10 +129,10 @@ class TransactionViewModel @Inject constructor(
     ) {
         viewModelScope.launch {
             val newTransaction = originalTransaction.copy(
-                amount = amount,
+                amount = amount.roundToLong(),
                 description = description,
                 category = category,
-                type = type,
+                type = TransactionType.fromStorage(type),
                 accountId = accountId
             )
             repository.updateTransaction(originalTransaction, newTransaction)
@@ -153,7 +156,7 @@ class TransactionViewModel @Inject constructor(
 
     fun addAccount(name: String, initialBalance: Double, type: String) {
         viewModelScope.launch {
-            repository.addAccount(Account(name = name, currentBalance = initialBalance, type = type))
+            repository.addAccount(Account(name = name, currentBalance = initialBalance.roundToLong(), type = AccountType.fromStorage(type)))
         }
     }
 }
