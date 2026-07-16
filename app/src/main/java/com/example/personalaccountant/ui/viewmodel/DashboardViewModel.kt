@@ -147,10 +147,14 @@ class DashboardViewModel @Inject constructor(
             val total = expenses.sumOf { it.amount }
             if (total == 0L) return@map emptyList()
             expenses
-                .groupBy { it.category }
-                .map { (category, txs) ->
+                .groupBy { it.category.categoryKey() }
+                .map { (_, txs) ->
                     val amount = txs.sumOf { it.amount }
-                    SpendingCategory(category, amount, (amount.toDouble() / total.toDouble()).toFloat())
+                    SpendingCategory(
+                        txs.firstOrNull()?.category?.cleanCategory()?.ifBlank { "General" } ?: "General",
+                        amount,
+                        (amount.toDouble() / total.toDouble()).toFloat()
+                    )
                 }
                 .sortedByDescending { it.amount }
                 .take(5)
@@ -173,7 +177,7 @@ class DashboardViewModel @Inject constructor(
             val cal = Calendar.getInstance().apply { timeInMillis = tx.date }
             cal.get(Calendar.MONTH) == currentMonth && cal.get(Calendar.YEAR) == currentYear
         }
-        val categoryTotals = monthTxs.groupBy { it.category }
+        val categoryTotals = monthTxs.groupBy { it.category.categoryKey() }
             .mapValues { entry -> entry.value.sumOf { tx -> tx.amount } }
         categoryTotals
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
@@ -376,6 +380,14 @@ class DashboardViewModel @Inject constructor(
             }
         }
         return System.currentTimeMillis()
+    }
+
+    private fun String.cleanCategory(): String {
+        return trim().replace(Regex("\\s+"), " ")
+    }
+
+    private fun String.categoryKey(): String {
+        return cleanCategory().ifBlank { "General" }.lowercase()
     }
 }
 

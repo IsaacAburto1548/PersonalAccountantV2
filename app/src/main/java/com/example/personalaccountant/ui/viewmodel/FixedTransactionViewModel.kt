@@ -41,7 +41,7 @@ class FixedTransactionViewModel @Inject constructor(
     val customCategories = preferenceManager.customCategories
 
     val categories: kotlinx.coroutines.flow.StateFlow<List<String>> = preferenceManager.customCategories
-        .map { custom -> (defaultCategories + custom).distinct() }
+        .map { custom -> (defaultCategories + custom).distinctByCategoryName() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), defaultCategories)
 
     fun addCustomCategory(category: String) {
@@ -62,5 +62,19 @@ class FixedTransactionViewModel @Inject constructor(
 
     fun deleteRule(id: Int) {
         viewModelScope.launch { repository.deleteFixedRule(id) }
+    }
+
+    private fun String.cleanCategory(): String {
+        return trim().replace(Regex("\\s+"), " ")
+    }
+
+    private fun String.categoryKey(): String {
+        return cleanCategory().lowercase()
+    }
+
+    private fun List<String>.distinctByCategoryName(): List<String> {
+        return map { it.cleanCategory() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.categoryKey() }
     }
 }

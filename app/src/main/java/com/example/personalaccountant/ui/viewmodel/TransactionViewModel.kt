@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import java.util.Calendar
 import com.example.personalaccountant.data.prefs.PreferenceManager
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
@@ -50,7 +49,7 @@ class TransactionViewModel @Inject constructor(
     val customCategories = preferenceManager.customCategories
 
     val categories: StateFlow<List<String>> = preferenceManager.customCategories
-        .map { custom -> (defaultCategories + custom).distinct() }
+        .map { custom -> (defaultCategories + custom).distinctByCategoryName() }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), defaultCategories)
 
     fun addCustomCategory(category: String) {
@@ -61,16 +60,11 @@ class TransactionViewModel @Inject constructor(
         preferenceManager.removeCustomCategory(category)
     }
 
-    // Selected month: null = all time
-    private val _selectedMonth = MutableStateFlow<Pair<Int, Int>?>(null) // (month, year)
-    val selectedMonth: StateFlow<Pair<Int, Int>?> = _selectedMonth
-
     val transactions: StateFlow<List<Transaction>> = combine(
         repository.allTransactions,
         searchQuery,
-        _selectedMonth,
         activeAccount
-    ) { txs, query, month, account ->
+    ) { txs, query, account ->
         var filtered = txs
         if (account != null) {
             filtered = filtered.filter { tx: Transaction -> tx.accountId == account.id }
@@ -81,12 +75,6 @@ class TransactionViewModel @Inject constructor(
                 tx.category.contains(query, ignoreCase = true)
             }
         }
-        if (month != null) {
-            filtered = filtered.filter { tx: Transaction ->
-                val cal = Calendar.getInstance().apply { timeInMillis = tx.date }
-                cal.get(Calendar.MONTH) == month.first && cal.get(Calendar.YEAR) == month.second
-            }
-        }
         filtered
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -94,8 +82,6 @@ class TransactionViewModel @Inject constructor(
     val uiEvent = _uiEvent.receiveAsFlow()
 
     fun setSearchQuery(query: String) { searchQuery.value = query }
-    fun setSelectedMonth(month: Int, year: Int) { _selectedMonth.value = Pair(month, year) }
-    fun clearMonthFilter() { _selectedMonth.value = null }
 
     fun addTransaction(
         amount: Double,
@@ -111,7 +97,7 @@ class TransactionViewModel @Inject constructor(
                 amount = amount.roundToLong(),
                 date = date,
                 description = description,
-                category = category,
+                category = category.cleanCategory().ifBlank { "General" },
                 accountId = accountId
             )
             repository.addTransaction(transaction)
@@ -131,7 +117,7 @@ class TransactionViewModel @Inject constructor(
             val newTransaction = originalTransaction.copy(
                 amount = amount.roundToLong(),
                 description = description,
-                category = category,
+                category = category.cleanCategory().ifBlank { "General" },
                 type = TransactionType.fromStorage(type),
                 accountId = accountId
             )
@@ -158,5 +144,19 @@ class TransactionViewModel @Inject constructor(
         viewModelScope.launch {
             repository.addAccount(Account(name = name, currentBalance = initialBalance.roundToLong(), type = AccountType.fromStorage(type)))
         }
+    }
+
+    private fun String.cleanCategory(): String {
+        return trim().replace(Regex("\\s+"), " ")
+    }
+
+    private fun String.categoryKey(): String {
+        return cleanCategory().lowercase()
+    }
+
+    private fun List<String>.distinctByCategoryName(): List<String> {
+        return map { it.cleanCategory() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.categoryKey() }
     }
 }

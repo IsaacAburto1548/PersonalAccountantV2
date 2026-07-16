@@ -65,23 +65,32 @@ class PreferenceManager @Inject constructor(@ApplicationContext context: Context
     }
     
     private val _customCategories = MutableStateFlow(
-        prefs.getStringSet(PREF_CUSTOM_CATEGORIES, emptySet())?.toList() ?: emptyList()
+        (prefs.getStringSet(PREF_CUSTOM_CATEGORIES, emptySet())?.toList() ?: emptyList())
+            .normalizedCategoryList()
     )
     val customCategories = _customCategories.asStateFlow()
 
     fun addCustomCategory(category: String) {
-        val current = _customCategories.value.toMutableSet()
-        if (current.add(category)) {
-            prefs.edit().putStringSet(PREF_CUSTOM_CATEGORIES, current).apply()
-            _customCategories.value = current.toList()
+        val cleanCategory = category.cleanCategory()
+        if (cleanCategory.isBlank()) return
+
+        val current = _customCategories.value.normalizedCategoryList()
+        if (current.none { it.categoryKey() == cleanCategory.categoryKey() }) {
+            val updated = (current + cleanCategory).normalizedCategoryList()
+            prefs.edit().putStringSet(PREF_CUSTOM_CATEGORIES, updated.toSet()).apply()
+            _customCategories.value = updated
         }
     }
 
     fun removeCustomCategory(category: String) {
-        val current = _customCategories.value.toMutableSet()
-        if (current.remove(category)) {
-            prefs.edit().putStringSet(PREF_CUSTOM_CATEGORIES, current).apply()
-            _customCategories.value = current.toList()
+        val key = category.categoryKey()
+        val updated = _customCategories.value
+            .filterNot { it.categoryKey() == key }
+            .normalizedCategoryList()
+
+        if (updated.size != _customCategories.value.size) {
+            prefs.edit().putStringSet(PREF_CUSTOM_CATEGORIES, updated.toSet()).apply()
+            _customCategories.value = updated
         }
     }
 
@@ -234,5 +243,20 @@ class PreferenceManager @Inject constructor(@ApplicationContext context: Context
 
         keyGenerator.init(keySpec)
         return keyGenerator.generateKey()
+    }
+
+    private fun String.cleanCategory(): String {
+        return trim().replace(Regex("\\s+"), " ")
+    }
+
+    private fun String.categoryKey(): String {
+        return cleanCategory().lowercase()
+    }
+
+    private fun List<String>.normalizedCategoryList(): List<String> {
+        return map { it.cleanCategory() }
+            .filter { it.isNotBlank() }
+            .distinctBy { it.categoryKey() }
+            .sortedWith(String.CASE_INSENSITIVE_ORDER)
     }
 }
