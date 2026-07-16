@@ -1,16 +1,46 @@
+# Gradle
+.gradle/
+build/
+**/build/
+
+# Android Studio / IntelliJ
+.idea/
 *.iml
-.gradle
-/local.properties
-/.idea/caches
-/.idea/libraries
-/.idea/modules.xml
-/.idea/workspace.xml
-/.idea/navEditor.xml
-/.idea/assetWizardSettings.xml
-.DS_Store
-/build
-/app/build
-/captures
-.externalNativeBuild
-.cxx
 local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Generated Android artifacts
+*.apk
+*.aab
+*.ap_
+
+# Logs and large diagnostic output
+*.log
+*_output.txt
+build_output.txt
+debug_output.txt
+full_info_output.txt
+build_repro.txt
+.codex-log/
+
+# Secrets and local credentials
+.env
+.env.*
+secrets.properties
+keystore.properties
+*.jks
+*.keystore
+gemini_api_key.txt
+api_keys.*
+
+# Local database/backups/exports
+backups/
+exports/
+tmp/
+temp/
+
+# OS
+.DS_Store
+Thumbs.db

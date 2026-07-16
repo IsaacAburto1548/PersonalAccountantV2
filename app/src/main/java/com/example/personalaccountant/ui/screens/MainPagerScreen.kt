@@ -25,7 +25,7 @@ fun MainPagerScreen(
 ) {
     val pagerState = rememberPagerState(
         initialPage = initialPage,
-        pageCount = { 4 }
+        pageCount = { 5 }
     )
     val coroutineScope = rememberCoroutineScope()
 
@@ -36,6 +36,7 @@ fun MainPagerScreen(
                 1 -> "fixed_payments"
                 2 -> "transaction_history"
                 3 -> "debts"
+                4 -> "tools"
                 else -> "dashboard"
             }
             BottomNavigationBar(
@@ -47,6 +48,7 @@ fun MainPagerScreen(
                         "fixed_payments" -> 1
                         "transaction_history" -> 2
                         "debts" -> 3
+                        "tools" -> 4
                         else -> 0
                     }
                     coroutineScope.launch {
@@ -77,6 +79,9 @@ fun MainPagerScreen(
                 3 -> {
                     val viewModel: DebtsViewModel = hiltViewModel()
                     DebtsScreen(viewModel)
+                }
+                4 -> {
+                    ToolsScreen()
                 }
             }
         }

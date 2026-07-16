@@ -16,15 +16,25 @@ import java.util.Date
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index("accountId")]
+    indices = [
+        Index("accountId"),
+        Index("sourceCapturedTransactionId"),
+        Index("sourceImportBatchId")
+    ]
 )
 data class Transaction(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
-    val type: String, // "INCOME", "EXPENSE", "CREDIT_PAYMENT"
-    val amount: Double,
+    val type: TransactionType,
+    val amount: Long,
     val date: Long, // Timestamp
     val description: String,
     val category: String,
     val accountId: Int,
-    val creditCardPaymentAmount: Double? = null // Amount applied to credit card (for CREDIT_PAYMENT type)
+    val creditCardPaymentAmount: Long? = null, // Amount applied to credit card (for CREDIT_PAYMENT type)
+    val sourceType: TransactionSourceType = TransactionSourceType.MANUAL,
+    val sourceCapturedTransactionId: Int? = null,
+    val sourceReceiptId: Int? = null,
+    val sourceImportBatchId: Int? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
 )

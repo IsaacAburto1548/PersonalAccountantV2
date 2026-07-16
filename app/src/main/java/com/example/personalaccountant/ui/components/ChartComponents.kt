@@ -139,13 +139,13 @@ fun SpendingPieChart(
 
 @Composable
 fun ComparativeBarChart(
-    income: Double,
-    expense: Double,
+    income: Long,
+    expense: Long,
     modifier: Modifier = Modifier
 ) {
-    val total = (income + expense).takeIf { it > 0 } ?: 1.0
-    val incomePercentage = (income / total).toFloat()
-    val expensePercentage = (expense / total).toFloat()
+    val total = (income + expense).takeIf { it > 0 } ?: 1L
+    val incomePercentage = (income.toDouble() / total.toDouble()).toFloat()
+    val expensePercentage = (expense.toDouble() / total.toDouble()).toFloat()
 
     val animIncome = remember { Animatable(0f) }
     val animExpense = remember { Animatable(0f) }

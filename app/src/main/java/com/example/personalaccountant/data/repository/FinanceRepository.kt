@@ -4,9 +4,17 @@ import androidx.room.withTransaction
 import com.example.personalaccountant.data.Account
 import com.example.personalaccountant.data.AccountDao
 import com.example.personalaccountant.data.AppDatabase
+import com.example.personalaccountant.data.CapturedTransactionStatus
 import com.example.personalaccountant.data.CreditCardCharge
+import com.example.personalaccountant.data.CreditCardChargeStatus
+import com.example.personalaccountant.data.DebtTransactionType
+import com.example.personalaccountant.data.FixedPaymentStatus
 import com.example.personalaccountant.data.Transaction
+import com.example.personalaccountant.data.TransactionSourceType
 import com.example.personalaccountant.data.TransactionDao
+import com.example.personalaccountant.data.TransactionType
+import com.example.personalaccountant.utils.calculateNextMonthlyDueDate
+import com.example.personalaccountant.utils.startOfDayMillis
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -25,7 +33,7 @@ class FinanceRepository(private val database: AppDatabase) {
     val allAccounts: Flow<List<Account>> = accountDao.getAllAccounts()
     
     // Calculate total balance from the stream of accounts
-    val totalBalance: Flow<Double> = allAccounts.map { accounts ->
+    val totalBalance: Flow<Long> = allAccounts.map { accounts ->
         accounts.sumOf { it.currentBalance }
     }
 
@@ -39,12 +47,7 @@ class FinanceRepository(private val database: AppDatabase) {
             // 2. Update Account Balance
             val account = accountDao.getAccountById(transaction.accountId)
             if (account != null) {
-                val newBalance = if (transaction.type == "INCOME") {
-                    account.currentBalance + transaction.amount
-                } else {
-                    account.currentBalance - transaction.amount
-                }
-                accountDao.updateBalance(transaction.accountId, newBalance)
+                accountDao.adjustBalance(transaction.accountId, transaction.balanceDelta())
             }
 
             // 3. Check and update fixed payments
@@ -62,12 +65,7 @@ class FinanceRepository(private val database: AppDatabase) {
             val account = accountDao.getAccountById(transaction.accountId)
             if (account != null) {
                 // If it was INCOME, we subtract. If EXPENSE, we add back.
-                val newBalance = if (transaction.type == "INCOME") {
-                    account.currentBalance - transaction.amount
-                } else {
-                    account.currentBalance + transaction.amount
-                }
-                accountDao.updateBalance(transaction.accountId, newBalance)
+                accountDao.adjustBalance(transaction.accountId, -transaction.balanceDelta())
             }
 
             // 2. Clear fixed payment status if this was a matching payment
@@ -83,24 +81,14 @@ class FinanceRepository(private val database: AppDatabase) {
             // 1. Revert old transaction effect
             val oldAccount = accountDao.getAccountById(oldTransaction.accountId)
             if (oldAccount != null) {
-                val revertedBalance = if (oldTransaction.type == "INCOME") {
-                    oldAccount.currentBalance - oldTransaction.amount
-                } else {
-                    oldAccount.currentBalance + oldTransaction.amount
-                }
-                accountDao.updateBalance(oldTransaction.accountId, revertedBalance)
+                accountDao.adjustBalance(oldTransaction.accountId, -oldTransaction.balanceDelta())
             }
 
             // 2. Apply new transaction effect
             // Note: Account might be different if user changed it
             val newAccount = accountDao.getAccountById(newTransaction.accountId)
             if (newAccount != null) {
-                val finalBalance = if (newTransaction.type == "INCOME") {
-                    newAccount.currentBalance + newTransaction.amount
-                } else {
-                    newAccount.currentBalance - newTransaction.amount
-                }
-                accountDao.updateBalance(newTransaction.accountId, finalBalance)
+                accountDao.adjustBalance(newTransaction.accountId, newTransaction.balanceDelta())
             }
 
             // 3. Update Transaction Record
@@ -134,24 +122,24 @@ class FinanceRepository(private val database: AppDatabase) {
         database.withTransaction {
             // 1. Create Transaction
             val transaction = Transaction(
-                type = "EXPENSE",
+                type = TransactionType.EXPENSE,
                 amount = instance.amount,
                 date = System.currentTimeMillis(),
                 description = description,
                 category = "Fixed Payment",
-                accountId = accountId
+                accountId = accountId,
+                sourceType = TransactionSourceType.FIXED_PAYMENT
             )
             val transactionId = transactionDao.insert(transaction)
 
             // 2. Update Account Balance
             val account = accountDao.getAccountById(accountId)
             if (account != null) {
-                val newBalance = account.currentBalance - instance.amount
-                accountDao.updateBalance(accountId, newBalance)
+                accountDao.adjustBalance(accountId, -instance.amount)
             }
             
             // 3. Update Instance Status
-            val updatedInstance = instance.copy(status = "PAID", transactionId = transactionId.toInt())
+            val updatedInstance = instance.copy(status = FixedPaymentStatus.PAID, transactionId = transactionId.toInt())
             fixedTransactionDao.updateInstance(updatedInstance)
         }
     }
@@ -161,9 +149,9 @@ class FinanceRepository(private val database: AppDatabase) {
         // Generate next instance with the actual rule ID
         val instance = com.example.personalaccountant.data.MonthlyPaymentInstance(
             ruleId = ruleId.toInt(),
-            dueDate = System.currentTimeMillis() + (rule.dayOfMonth * 86400000L), // Rough approx
+            dueDate = calculateNextMonthlyDueDate(rule.dayOfMonth).startOfDayMillis(),
             amount = rule.baseAmount,
-            status = "PENDING"
+            status = FixedPaymentStatus.PENDING
         )
         fixedTransactionDao.insertInstance(instance)
     }
@@ -221,7 +209,7 @@ class FinanceRepository(private val database: AppDatabase) {
     
     val pendingCreditCardCharges: Flow<List<CreditCardCharge>> = creditCardChargeDao.getPendingCharges()
     
-    val totalPendingCreditCardBalance: Flow<Double> = creditCardChargeDao.getTotalPendingBalance().map { it ?: 0.0 }
+    val totalPendingCreditCardBalance: Flow<Long> = creditCardChargeDao.getTotalPendingBalance().map { it ?: 0L }
     
     /**
      * Calculate billing cycle for a given purchase date.
@@ -296,7 +284,7 @@ class FinanceRepository(private val database: AppDatabase) {
     /**
      * Add a new credit card charge
      */
-    suspend fun addCreditCardCharge(amount: Double, description: String, purchaseDate: Long, createdFromFixedRuleId: Int? = null) {
+    suspend fun addCreditCardCharge(amount: Long, description: String, purchaseDate: Long, createdFromFixedRuleId: Int? = null) {
         val (cycleStart, cycleEnd) = calculateBillingCycle(purchaseDate)
         val dueDate = calculatePaymentDueDate(cycleEnd)
         
@@ -307,8 +295,8 @@ class FinanceRepository(private val database: AppDatabase) {
             billingCycleStart = cycleStart,
             billingCycleEnd = cycleEnd,
             paymentDueDate = dueDate,
-            status = "PENDING",
-            paidAmount = 0.0,
+            status = CreditCardChargeStatus.PENDING,
+            paidAmount = 0L,
             createdFromFixedRuleId = createdFromFixedRuleId
         )
         
@@ -323,25 +311,25 @@ class FinanceRepository(private val database: AppDatabase) {
      * 3. Apply payment to pending charges (oldest first)
      * 4. Update charge statuses
      */
-    suspend fun makeCreditCardPayment(amount: Double, accountId: Int, description: String = "Abono Tarjeta de Crédito") {
+    suspend fun makeCreditCardPayment(amount: Long, accountId: Int, description: String = "Abono Tarjeta de Crédito") {
         database.withTransaction {
             // 1. Create transaction
             val transaction = Transaction(
-                type = "CREDIT_PAYMENT",
+                type = TransactionType.CREDIT_PAYMENT,
                 amount = amount,
                 date = System.currentTimeMillis(),
                 description = description,
                 category = "Abono Tarjeta",
                 accountId = accountId,
-                creditCardPaymentAmount = amount
+                creditCardPaymentAmount = amount,
+                sourceType = TransactionSourceType.CREDIT_CARD_PAYMENT
             )
             transactionDao.insert(transaction)
             
             // 2. Update account balance (deduct payment amount)
             val account = accountDao.getAccountById(accountId)
             if (account != null) {
-                val newBalance = account.currentBalance - amount
-                accountDao.updateBalance(accountId, newBalance)
+                accountDao.adjustBalance(accountId, -amount)
             }
             
             // 3. Apply payment to charges
@@ -353,7 +341,7 @@ class FinanceRepository(private val database: AppDatabase) {
      * Apply payment amount to pending charges, starting with oldest first.
      * Marks charges as PAID when fully covered.
      */
-    private suspend fun applyPaymentToCharges(paymentAmount: Double) {
+    private suspend fun applyPaymentToCharges(paymentAmount: Long) {
         val pendingCharges = creditCardChargeDao.getPendingCharges().first()
         var remainingPayment = paymentAmount
         
@@ -364,7 +352,7 @@ class FinanceRepository(private val database: AppDatabase) {
             val amountToApply = minOf(remainingPayment, amountOwed)
             
             val newPaidAmount = charge.paidAmount + amountToApply
-            val newStatus = if (newPaidAmount >= charge.amount) "PAID" else "PENDING"
+            val newStatus = if (newPaidAmount >= charge.amount) CreditCardChargeStatus.PAID else CreditCardChargeStatus.PENDING
             
             creditCardChargeDao.updateChargeStatus(charge.id, newStatus, newPaidAmount)
             
@@ -491,22 +479,64 @@ class FinanceRepository(private val database: AppDatabase) {
     }
     
     // ==================== CAPTURED TRANSACTIONS ====================
+    val allCapturedTransactions = capturedTransactionDao.getAll()
     val pendingCapturedTransactions = capturedTransactionDao.getPendingTransactions()
     
     suspend fun addCapturedTransaction(transaction: com.example.personalaccountant.data.CapturedTransaction): Long {
-        return capturedTransactionDao.insert(transaction)
+        val existing = transaction.captureFingerprint?.let { capturedTransactionDao.getPendingByFingerprint(it) }
+        return capturedTransactionDao.insert(
+            if (existing != null) transaction.copy(isPossibleDuplicate = true) else transaction
+        )
     }
     
-    suspend fun updateCapturedTransactionStatus(id: Int, status: String) {
+    suspend fun updateCapturedTransactionStatus(id: Int, status: CapturedTransactionStatus) {
         capturedTransactionDao.updateStatus(id, status)
     }
     
     suspend fun deleteCapturedTransaction(transaction: com.example.personalaccountant.data.CapturedTransaction) {
         capturedTransactionDao.delete(transaction)
     }
+
+    suspend fun classifyCapturedAsTransaction(
+        capturedTransactionId: Int,
+        transaction: Transaction
+    ): Boolean {
+        return database.withTransaction {
+            val captured = capturedTransactionDao.getById(capturedTransactionId) ?: return@withTransaction false
+            if (captured.status != CapturedTransactionStatus.PENDING) return@withTransaction false
+
+            val transactionId = transactionDao.insert(
+                transaction.copy(
+                    sourceType = TransactionSourceType.NOTIFICATION,
+                    sourceCapturedTransactionId = capturedTransactionId
+                )
+            ).toInt()
+            accountDao.adjustBalance(transaction.accountId, transaction.balanceDelta())
+            checkAndUpdateFixedPayments(transaction)
+            capturedTransactionDao.markClassifiedAsTransaction(capturedTransactionId, transactionId)
+            true
+        }
+    }
+
+    suspend fun classifyCapturedAsDebt(
+        capturedTransactionId: Int,
+        transaction: com.example.personalaccountant.data.DebtTransaction
+    ): Boolean {
+        return database.withTransaction {
+            val captured = capturedTransactionDao.getById(capturedTransactionId) ?: return@withTransaction false
+            if (captured.status != CapturedTransactionStatus.PENDING) return@withTransaction false
+
+            val debtTransactionId = debtTransactionDao.insert(transaction).toInt()
+            recalculatePersonBalance(transaction.personId)
+            capturedTransactionDao.markClassifiedAsDebt(capturedTransactionId, debtTransactionId)
+            true
+        }
+    }
     
     // ==================== PERSONS & DEBTS ====================
-    val allPersons = personDao.getAllPersons()
+    val allPersons = personDao.getAllPersonsWithCalculatedBalance().map { persons ->
+        persons.map { it.asPerson() }
+    }
     
     suspend fun getPersonById(id: Int): com.example.personalaccountant.data.Person? {
         return personDao.getPersonById(id)
@@ -529,19 +559,61 @@ class FinanceRepository(private val database: AppDatabase) {
     suspend fun addDebtTransaction(transaction: com.example.personalaccountant.data.DebtTransaction) {
         database.withTransaction {
             debtTransactionDao.insert(transaction)
-            
-            // Update person balance
-            val person = personDao.getPersonById(transaction.personId)
-            if (person != null) {
-                val balanceChange = when (transaction.type) {
-                    "LENT" -> transaction.amount // I gave them money, they owe me more (+)
-                    "BORROWED" -> -transaction.amount // They gave me money, I owe them more (-)
-                    "REPAYMENT_FROM" -> -transaction.amount // They paid me back, they owe me less (-)
-                    "REPAYMENT_TO" -> transaction.amount // I paid them back, I owe them less (+)
-                    else -> 0.0
-                }
-                personDao.updateBalance(person.id, person.balance + balanceChange)
+            recalculatePersonBalance(transaction.personId)
+        }
+    }
+
+    suspend fun updateDebtTransaction(
+        oldTransaction: com.example.personalaccountant.data.DebtTransaction,
+        newTransaction: com.example.personalaccountant.data.DebtTransaction
+    ) {
+        database.withTransaction {
+            debtTransactionDao.update(newTransaction)
+            recalculatePersonBalance(oldTransaction.personId)
+            if (oldTransaction.personId != newTransaction.personId) {
+                recalculatePersonBalance(newTransaction.personId)
             }
+        }
+    }
+
+    suspend fun deleteDebtTransaction(transaction: com.example.personalaccountant.data.DebtTransaction) {
+        database.withTransaction {
+            debtTransactionDao.delete(transaction)
+            recalculatePersonBalance(transaction.personId)
+        }
+    }
+
+    suspend fun recalculateAllPersonBalances() {
+        database.withTransaction {
+            personDao.getAllPersons().first().forEach { person ->
+                recalculatePersonBalance(person.id)
+            }
+        }
+    }
+
+    suspend fun findPersonBalanceMismatches(): List<com.example.personalaccountant.data.PersonWithCalculatedBalance> {
+        return personDao.getAllPersonsWithCalculatedBalance()
+            .first()
+            .filter { it.storedBalance != it.calculatedBalance }
+    }
+
+    private suspend fun recalculatePersonBalance(personId: Int) {
+        personDao.updateBalance(personId, personDao.calculateBalance(personId))
+    }
+
+    private fun Transaction.balanceDelta(): Long {
+        return when (type) {
+            TransactionType.INCOME -> amount
+            else -> -amount
+        }
+    }
+
+    private fun com.example.personalaccountant.data.DebtTransaction.balanceDelta(): Long {
+        return when (type) {
+            DebtTransactionType.LENT -> amount
+            DebtTransactionType.BORROWED -> -amount
+            DebtTransactionType.REPAYMENT_FROM -> -amount
+            DebtTransactionType.REPAYMENT_TO -> amount
         }
     }
     

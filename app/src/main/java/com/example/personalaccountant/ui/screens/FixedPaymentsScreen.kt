@@ -75,6 +75,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.example.personalaccountant.R
 import com.example.personalaccountant.data.FixedTransactionRule
+import com.example.personalaccountant.data.TransactionType
 import com.example.personalaccountant.ui.components.ConfirmationDialog
 import com.example.personalaccountant.ui.components.EmptyStateView
 import com.example.personalaccountant.ui.theme.BorderGray
@@ -83,6 +84,7 @@ import com.example.personalaccountant.ui.theme.IncomeGreen
 import com.example.personalaccountant.ui.viewmodel.FixedTransactionUiEvent
 import com.example.personalaccountant.ui.viewmodel.FixedTransactionViewModel
 import com.example.personalaccountant.utils.formatCurrencyWithSymbol
+import com.example.personalaccountant.utils.parseCurrencyInput
 import java.util.Calendar
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -202,7 +204,7 @@ fun FixedPaymentsScreen(
             // Upcoming Total Summary
             val upcomingTotal = sortedFixedRules.sumOf { rule ->
                 val (_, statusText, _) = getPaymentStatus(rule)
-                if (statusText == "Próximo" || statusText == "Vencido") rule.baseAmount else 0.0
+                if (statusText == "Próximo" || statusText == "Vencido") rule.baseAmount else 0L
             }
 
             if (upcomingTotal > 0) {
@@ -348,7 +350,7 @@ fun FixedPaymentCard(
                     text = formatCurrencyWithSymbol(rule.baseAmount),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Black,
-                    color = if (rule.type == "INCOME") IncomeGreen else ExpenseRed
+                    color = if (rule.type == TransactionType.INCOME) IncomeGreen else ExpenseRed
                 )
             }
 
@@ -403,7 +405,7 @@ fun FixedPaymentDialog(
     var amount by remember { mutableStateOf(rule?.baseAmount?.toString() ?: "") }
     var day by remember { mutableStateOf(rule?.dayOfMonth?.toString() ?: "") }
     var category by remember { mutableStateOf(rule?.category ?: "Gastos fijos") }
-    var type by remember { mutableStateOf(rule?.type ?: "EXPENSE") }
+    var type by remember { mutableStateOf(rule?.type?.name ?: "EXPENSE") }
     var selectedAccount by remember { mutableStateOf(accounts.firstOrNull { it.id == rule?.accountId } ?: accounts.firstOrNull()) }
     var accountExpanded by remember { mutableStateOf(false) }
     var categoryExpanded by remember { mutableStateOf(false) }
@@ -677,8 +679,8 @@ fun FixedPaymentDialog(
                                 val finalDuration = if (isIndefinite) null else durationMonths.toIntOrNull()
                                 val newRule = FixedTransactionRule(
                                     id = rule?.id ?: 0,
-                                    type = type,
-                                    baseAmount = amount.toDoubleOrNull() ?: 0.0,
+                                type = TransactionType.fromStorage(type),
+                                baseAmount = parseCurrencyInput(amount) ?: 0L,
                                     dayOfMonth = if (frequencyType == "MONTHLY") day.toIntOrNull() ?: 1 else 1,
                                     description = description,
                                     accountId = selectedAccount!!.id,

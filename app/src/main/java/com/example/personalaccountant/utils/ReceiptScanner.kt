@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
-import android.util.Log
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
@@ -49,7 +48,6 @@ enum class ScanConfidence { HIGH, MEDIUM, LOW }
  */
 object ReceiptScanner {
 
-    private const val TAG = "ReceiptScanner"
     private const val GEMINI_INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions"
     private const val GEMINI_MODEL = "gemini-3.5-flash"
 
@@ -65,7 +63,7 @@ object ReceiptScanner {
             try {
                 return scanWithGemini(bitmap, geminiApiKey)
             } catch (e: Exception) {
-                Log.w(TAG, "Gemini scan failed, falling back to ML Kit: ${e.message}")
+                // Continue with local OCR fallback.
             }
         }
 
@@ -220,8 +218,6 @@ object ReceiptScanner {
     private suspend fun scanWithMlKit(context: Context, bitmap: Bitmap): ReceiptScanResult {
         val rawText = extractTextWithMlKit(context, bitmap)
 
-        Log.d(TAG, "ML Kit extracted text:\n$rawText")
-
         val lines = rawText.lines().map { it.trim() }.filter { it.isNotBlank() }
 
         val merchant = extractMerchant(lines)
@@ -332,7 +328,6 @@ object ReceiptScanner {
                 BitmapFactory.decodeStream(stream)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Error loading bitmap: ${e.message}")
             null
         }
     }
@@ -429,7 +424,6 @@ object ReceiptScanner {
                     .put("input", "Responde solo: OK")
                 postGeminiInteraction(apiKey, requestBody).extractGeminiText().isNotBlank()
             } catch (e: Exception) {
-                Log.w(TAG, "Gemini key verification failed: ${e.message}")
                 false
             }
         }

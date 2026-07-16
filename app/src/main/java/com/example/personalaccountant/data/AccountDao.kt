@@ -15,13 +15,16 @@ interface AccountDao {
     suspend fun getAccountById(id: Int): Account?
 
     @Insert
-    suspend fun insert(account: Account)
+    suspend fun insert(account: Account): Long
 
     @Update
     suspend fun update(account: Account)
 
     @Query("UPDATE accounts SET currentBalance = :newBalance WHERE id = :accountId")
-    suspend fun updateBalance(accountId: Int, newBalance: Double)
+    suspend fun updateBalance(accountId: Int, newBalance: Long)
+
+    @Query("UPDATE accounts SET currentBalance = currentBalance + :delta WHERE id = :accountId")
+    suspend fun adjustBalance(accountId: Int, delta: Long): Int
 
     @androidx.room.Delete
     suspend fun delete(account: Account)

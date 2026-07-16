@@ -28,6 +28,12 @@ import javax.inject.Singleton
 
 private val Context.secureDataStore by preferencesDataStore(name = "financify_secure_prefs")
 
+enum class GeminiApiKeyState {
+    Missing,
+    Available,
+    Invalidated
+}
+
 @Singleton
 class PreferenceManager @Inject constructor(@ApplicationContext context: Context) {
     private val appContext = context.applicationContext
@@ -48,6 +54,15 @@ class PreferenceManager @Inject constructor(@ApplicationContext context: Context
 
     private val PREF_CUSTOM_CATEGORIES = "custom_categories"
     private val PREF_ACTIVE_ACCOUNT_ID = "active_account_id"
+    private val PREF_MONITORED_NOTIFICATION_PACKAGES = "monitored_notification_packages"
+
+    companion object {
+        val DEFAULT_MONITORED_NOTIFICATION_PACKAGES = setOf(
+            "com.google.android.apps.walletnfcrel",
+            "com.google.android.apps.messaging",
+            "com.samsung.android.messaging"
+        )
+    }
     
     private val _customCategories = MutableStateFlow(
         prefs.getStringSet(PREF_CUSTOM_CATEGORIES, emptySet())?.toList() ?: emptyList()
@@ -91,6 +106,9 @@ class PreferenceManager @Inject constructor(@ApplicationContext context: Context
     private val _geminiApiKey = MutableStateFlow(prefs.getString(PREF_GEMINI_API_KEY, "") ?: "")
     val geminiApiKey = _geminiApiKey.asStateFlow()
 
+    private val _geminiApiKeyState = MutableStateFlow(GeminiApiKeyState.Missing)
+    val geminiApiKeyState = _geminiApiKeyState.asStateFlow()
+
     init {
         appScope.launch {
             migrateLegacyGeminiKeyIfNeeded()
@@ -98,10 +116,15 @@ class PreferenceManager @Inject constructor(@ApplicationContext context: Context
                 .catch { emit(emptyPreferences()) }
                 .map { preferences ->
                     preferences[ENCRYPTED_GEMINI_API_KEY]
-                        ?.let(::decrypt)
-                        .orEmpty()
+                        ?.let { encrypted -> decrypt(encrypted) }
+                        ?: ""
                 }
-                .collect { key -> _geminiApiKey.value = key }
+                .collect { key ->
+                    _geminiApiKey.value = key
+                    if (_geminiApiKeyState.value != GeminiApiKeyState.Invalidated) {
+                        _geminiApiKeyState.value = if (key.isBlank()) GeminiApiKeyState.Missing else GeminiApiKeyState.Available
+                    }
+                }
         }
     }
 
@@ -110,9 +133,29 @@ class PreferenceManager @Inject constructor(@ApplicationContext context: Context
     )
     val activeAccountId = _activeAccountId.asStateFlow()
 
+    private val _monitoredNotificationPackages = MutableStateFlow(
+        prefs.getStringSet(PREF_MONITORED_NOTIFICATION_PACKAGES, DEFAULT_MONITORED_NOTIFICATION_PACKAGES)?.toSet()
+            ?: DEFAULT_MONITORED_NOTIFICATION_PACKAGES
+    )
+    val monitoredNotificationPackages = _monitoredNotificationPackages.asStateFlow()
+
     fun setActiveAccountId(accountId: Int) {
         prefs.edit().putInt(PREF_ACTIVE_ACCOUNT_ID, accountId).apply()
         _activeAccountId.value = accountId
+    }
+
+    fun setMonitoredNotificationPackages(packages: Set<String>) {
+        val cleaned = packages
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .toSet()
+
+        prefs.edit().putStringSet(PREF_MONITORED_NOTIFICATION_PACKAGES, cleaned).apply()
+        _monitoredNotificationPackages.value = cleaned
+    }
+
+    fun shouldMonitorNotificationPackage(packageName: String): Boolean {
+        return _monitoredNotificationPackages.value.contains(packageName)
     }
 
     suspend fun setGeminiApiKey(key: String) {
@@ -120,8 +163,10 @@ class PreferenceManager @Inject constructor(@ApplicationContext context: Context
         appContext.secureDataStore.edit { preferences ->
             if (cleanKey.isBlank()) {
                 preferences.remove(ENCRYPTED_GEMINI_API_KEY)
+                _geminiApiKeyState.value = GeminiApiKeyState.Missing
             } else {
                 preferences[ENCRYPTED_GEMINI_API_KEY] = encrypt(cleanKey)
+                _geminiApiKeyState.value = GeminiApiKeyState.Available
             }
         }
         prefs.edit().remove(PREF_GEMINI_API_KEY).apply()
@@ -164,7 +209,10 @@ class PreferenceManager @Inject constructor(@ApplicationContext context: Context
             val spec = javax.crypto.spec.GCMParameterSpec(128, iv)
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateSecretKey(), spec)
             String(cipher.doFinal(encryptedBytes), Charsets.UTF_8)
-        }.getOrDefault("")
+        }.getOrElse {
+            _geminiApiKeyState.value = GeminiApiKeyState.Invalidated
+            ""
+        }
     }
 
     private fun getOrCreateSecretKey(): SecretKey {

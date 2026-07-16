@@ -96,7 +96,7 @@ fun AddTransactionScreen(
                 amount = transaction.amount.toString()
                 description = transaction.description
                 category = transaction.category
-                type = transaction.type
+                type = transaction.type.name
                 selectedDate = transaction.date
             }
         }

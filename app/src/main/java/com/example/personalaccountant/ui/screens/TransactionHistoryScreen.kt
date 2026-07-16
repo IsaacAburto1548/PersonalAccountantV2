@@ -43,6 +43,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavController
 import com.example.personalaccountant.R
 import com.example.personalaccountant.data.Transaction
+import com.example.personalaccountant.data.TransactionType
 import com.example.personalaccountant.ui.components.ConfirmationDialog
 import com.example.personalaccountant.ui.components.EmptyStateView
 import com.example.personalaccountant.ui.theme.ExpenseRed
@@ -296,9 +297,9 @@ fun TransactionHistoryScreen(
                 // Summary section only if month is selected
                 if (selectedMonth != null && allTransactions.isNotEmpty()) {
                     item {
-                        val income = allTransactions.filter { it.type == "INCOME" }.sumOf { it.amount }
-                        val expense = allTransactions.filter { it.type == "EXPENSE" }.sumOf { it.amount }
-                        val credit = allTransactions.filter { it.type == "CREDIT_PAYMENT" }.sumOf { it.amount }
+                        val income = allTransactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
+                        val expense = allTransactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+                        val credit = allTransactions.filter { it.type == TransactionType.CREDIT_PAYMENT }.sumOf { it.amount }
                         val balance = income - expense - credit
 
                         TransactionSummaryCard(income, expense, credit, balance)
@@ -325,7 +326,7 @@ fun TransactionHistoryScreen(
 }
 
 @Composable
-fun TransactionSummaryCard(income: Double, expense: Double, credit: Double, balance: Double) {
+fun TransactionSummaryCard(income: Long, expense: Long, credit: Long, balance: Long) {
     Card(
         modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
@@ -351,7 +352,7 @@ fun TransactionSummaryCard(income: Double, expense: Double, credit: Double, bala
 }
 
 @Composable
-fun SummaryRow(label: String, amount: Double, color: Color) {
+fun SummaryRow(label: String, amount: Long, color: Color) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
         horizontalArrangement = Arrangement.SpaceBetween
@@ -369,19 +370,19 @@ fun TransactionCard(
     onClick: () -> Unit
 ) {
     val (backgroundColor, textColor, icon, _) = when (transaction.type) {
-        "INCOME" -> Quadruple(
+        TransactionType.INCOME -> Quadruple(
             MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
             IncomeGreen,
             Icons.AutoMirrored.Filled.TrendingUp,
             "Ingreso"
         )
-        "EXPENSE" -> Quadruple(
+        TransactionType.EXPENSE -> Quadruple(
             MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.4f),
             ExpenseRed,
             Icons.AutoMirrored.Filled.TrendingDown,
             "Gasto"
         )
-        "CREDIT_PAYMENT" -> Quadruple(
+        TransactionType.CREDIT_PAYMENT -> Quadruple(
             MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.4f),
             MaterialTheme.colorScheme.tertiary,
             Icons.Default.CreditCard,
@@ -456,9 +457,9 @@ fun TransactionCard(
             }
             
             val amountPrefix = when (transaction.type) {
-                "INCOME" -> "+"
-                "EXPENSE" -> "-"
-                "CREDIT_PAYMENT" -> "-"
+                TransactionType.INCOME -> "+"
+                TransactionType.EXPENSE -> "-"
+                TransactionType.CREDIT_PAYMENT -> "-"
                 else -> ""
             }
             
@@ -474,3 +475,4 @@ fun TransactionCard(
 
 // Helper data class for quadruple
 data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+

@@ -7,5 +7,16 @@ import androidx.room.PrimaryKey
 data class Person(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
     val name: String,
-    val balance: Double = 0.0 // Positive: they owe me, Negative: I owe them
+    val balance: Long = 0L // Positive: they owe me, Negative: I owe them
 )
+
+data class PersonWithCalculatedBalance(
+    val id: Int,
+    val name: String,
+    val storedBalance: Long,
+    val calculatedBalance: Long
+) {
+    fun asPerson(): Person {
+        return Person(id = id, name = name, balance = calculatedBalance)
+    }
+}
